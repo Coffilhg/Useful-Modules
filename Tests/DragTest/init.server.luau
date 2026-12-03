@@ -109,6 +109,56 @@ Drag2.OnPositionChanged:Connect(function(x, y)
 	PosY2(y)
 end)
 
+--- Sliding modes & leaving the bounds ---
+-- Throw them: the blue ones go to the nearest side and slide on vertically (clamped to bounds, like Samsung's picture-in-picture),
+-- the purple one is the PictureInPicture preset: it also bounces off the edges and can be dragged outside the bounds (all of Samsung's behaviour);
+-- the orange ones keep sliding in the thrown direction until they're damped (the dark one also bounces off the edges
+-- and can be dragged outside, like the purple one), the red one is thrown twice as far;
+-- the green one is Sticky with a low damping: it can be dragged outside and swings out of the bounds before it rests;
+-- the multiplier ones scale the throw's speed: x2 goes twice as far in the same time (it leaves faster than the pointer),
+-- x-1 is thrown the opposite way, x0.5 goes half as far
+const function SlideBox(
+	name: string,
+	text: string,
+	color: Color3,
+	position: UDim2,
+	isSlidingModeEnabled: boolean,
+	isSlideClampedToBounds: boolean,
+	slideTime: number?,
+	isBounceOutOfBoundsEnabled: boolean?,
+	isDragOutOfBoundsEnabled: boolean?,
+	damping: number?,
+	slideDistanceMultiplier: number?
+)
+	const box = CR(`TextButton`)({
+		Name = name,
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = position,
+		Size = UDim2.fromOffset(180, 60),
+		BackgroundColor3 = color,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextScaled = true,
+		Text = text,
+		Parent = ScreenGui,
+	})
+	return GreatUIDrag(
+		box, box, damping, nil, 60, nil, 0,
+		isBounceOutOfBoundsEnabled, isDragOutOfBoundsEnabled, isSlidingModeEnabled, isSlideClampedToBounds, slideTime,
+		slideDistanceMultiplier
+	)
+end
+const SlideClamped = SlideBox(`SlideClamped`, `Sliding (clamped to bounds)`, Color3.fromRGB(40, 120, 220), UDim2.fromScale(0.25, 0.2), true, true)
+-- created with the defaults, then the preset turns it into Android's (Samsung's) picture-in-picture
+const SlideSamsung = SlideBox(`SlideSamsung`, `ApplyPreset("PictureInPicture")`, Color3.fromRGB(130, 60, 200), UDim2.fromScale(0.25, 0.35), false, true)
+	:ApplyPreset(`PictureInPicture`)
+const SlideFree = SlideBox(`SlideFree`, `Sliding (free)`, Color3.fromRGB(220, 120, 40), UDim2.fromScale(0.25, 0.5), true, false)
+const SlideFreeOut = SlideBox(`SlideFreeOut`, `Sliding (free) + bounce + drag out`, Color3.fromRGB(170, 90, 20), UDim2.fromScale(0.5, 0.8), true, false, nil, true, true)
+const SlideFar = SlideBox(`SlideFar`, `Sliding (free, slide time 0.6)`, Color3.fromRGB(200, 50, 50), UDim2.fromScale(0.25, 0.65), true, false, 0.6)
+const SlideDouble = SlideBox(`SlideDouble`, `Sliding (clamped) + bounce, speed x2`, Color3.fromRGB(30, 150, 150), UDim2.fromScale(0.5, 0.2), true, true, nil, true, false, nil, 2)
+const SlideReversed = SlideBox(`SlideReversed`, `Sliding (clamped) + bounce, speed x-1`, Color3.fromRGB(190, 50, 130), UDim2.fromScale(0.5, 0.35), true, true, nil, true, false, nil, -1)
+const SlideHalf = SlideBox(`SlideHalf`, `Sliding (free), speed x0.5`, Color3.fromRGB(120, 120, 30), UDim2.fromScale(0.5, 0.65), true, false, nil, false, false, nil, 0.5)
+const StickyOut = SlideBox(`StickyOut`, `Sticky, damping 0.4 + bounce + drag out`, Color3.fromRGB(40, 160, 80), UDim2.fromScale(0.25, 0.8), false, true, nil, true, true, 0.4)
+
 --- Touch event log (for testing on a real phone) ---
 -- Checks the claim: MouseButton1Down fires for touches too, while TouchTap fires only AFTER the finger is lifted.
 -- Every new press clears the log; times are milliseconds since the first event of the press.
@@ -213,6 +263,34 @@ Drag.OnDragContact:Connect(function() Log(`OnDragContact`) end)
 Drag.OnDragStarted:Connect(function() Log(`OnDragStarted`) end)
 Drag.OnDragReleased:Connect(function(_, wasDragged) Log(`OnDragReleased`, `wasDragged={wasDragged}`) end)
 Drag.OnDragCompleted:Connect(function() Log(`OnDragCompleted`) end)
+-- the release velocity decides how far the sliding boxes go
+for _, slide in {
+	{SlideClamped, `Sliding (clamped)`},
+	{SlideSamsung, `Sliding (Samsung)`},
+	{SlideFree, `Sliding (free)`},
+	{SlideFreeOut, `Sliding (free, out)`},
+	{SlideFar, `Sliding (free, 0.6s)`},
+	{SlideDouble, `Sliding (x2)`},
+	{SlideReversed, `Sliding (x-1)`},
+	{SlideHalf, `Sliding (free, x0.5)`},
+	{StickyOut, `Sticky (out)`},
+} do
+	const drag, name = slide[1], slide[2]
+	local releasedAt = os.clock()
+	const element = (drag :: any)._dragElement :: GuiObject
+	local releasedPosition = element.AbsolutePosition
+	drag.OnDragReleased:Connect(function(_, wasDragged)
+		releasedAt = os.clock()
+		releasedPosition = element.AbsolutePosition
+		const velocity = (drag :: any)._velocity :: Vector2
+		Log(`{name} released`, `wasDragged={wasDragged} v={math.round(velocity.X)},{math.round(velocity.Y)} px/s`)
+	end)
+	drag.OnDragCompleted:Connect(function()
+		-- how far it slid after the release (an edge may have stopped it early)
+		const moved = element.AbsolutePosition - releasedPosition
+		Log(`{name} completed`, `{math.round((os.clock() - releasedAt) * 100) / 100}s after release, moved {math.round(moved.X)},{math.round(moved.Y)} px`)
+	end)
+end
 -- keeps "drag active" live; with the old TouchTap handle it would stay "yes" after the finger lifted
 game:GetService(`RunService`).Heartbeat:Connect(Render)
 Render()

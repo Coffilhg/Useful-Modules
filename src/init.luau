@@ -1,5 +1,5 @@
 --[[--
-    GreatUIDrag V3.0.0
+    GreatUIDrag V3.1.0
     Copyright © 2026 Coffilhg (Roblox UserId 517222346)
 
     This Source Code Form is subject to the terms of the Mozilla Public
@@ -40,6 +40,33 @@ const DefaultDamping = 1
 const DefaultSpeed = 27
 const DefaultSensibility = 1
 const DefaultDragStartDelay = 0.24
+const DefaultSlideDistanceMultiplier = 1
+
+--- Sliding mode ---
+-- A slide eases each axis first order (see stepSlideAxis): from the release velocity v it slows down like friction
+-- and covers v * the slide time (its time constant; set per element with SetSlideTime, these are the defaults)
+-- isSlideClampedToBounds = true: the exact values of Android's picture-in-picture (AOSP, Apache-2.0, which Samsung's
+-- is built on; the screen recordings fit 0.12 seconds and a speed of 27): PipMotionHelper flings with a friction of
+-- 1.9, and FlingAnimation turns friction f into a velocity decay of e^(-4.2 * f * t), so the time constant is
+-- 1 / (4.2 * 1.9) = 0.125 seconds; X's way to a side is the same fling (see _Slide)
+const DefaultSlideTime = 1 / (4.2 * 1.9)
+-- isSlideClampedToBounds = false
+const DefaultFreeSlideTime = 0.3
+-- A slide that flies past the bounds (isBounceOutOfBoundsEnabled), or X springing to the other side (see _Slide), is
+-- brought back by AOSP's PiP spring: SpringConfig(700, DAMPING_RATIO_NO_BOUNCY), critically damped (see stepSpring)
+-- with a stiffness of 700, which is a speed (natural frequency) of sqrt(700) = 26.5; set per element with SetSlideBounceSpeed
+const DefaultSlideBounceSpeed = math.sqrt(700)
+-- A slide is done once it's within this many pixels of its goal and slower than SlideRestSpeed (pixels per second);
+-- the spring alone would count as "at rest" seconds later
+const SlideRestDistance = 0.5
+const SlideRestSpeed = 2
+-- If the pointer stood still for this long before being let go, the element isn't thrown
+const SlideStillTime = 0.08
+-- The release velocity is measured over (at least) the last this many seconds before letting go; several
+-- inputs can arrive within one frame (e.g. touch), measured between those the velocity would be huge
+const SlideSampleTime = 0.05
+-- How many of the latest pointer moves are kept for that (a ring buffer, reused)
+const MoveHistorySize = 24
 
 
 --- Utilities ---
@@ -47,6 +74,139 @@ const DefaultDragStartDelay = 0.24
 -- Safe Get Number
 const function sgn(value : number | any, default : number) : number
 	return type(value) == "number" and value or default
+end
+
+--- Sliding (see DragElement._Slide) ---
+type SlideAxis = {
+	position : number, -- the element's top-left corner on this axis (absolute)
+	velocity : number,
+	goal : number, -- where a free axis would stop (position + velocity * timeConstant)
+	timeConstant : number, -- of the ease
+	side : number, -- 0 = free; -1 / 1 = brought to the min / max bound (followed live, e.g. on screen resizes)
+	isSpringing : boolean, -- true = a spring brings it to springTarget (see stepSpring)
+	springTarget : number,
+	isClamped : boolean, -- (without bouncing) true = eases into the edge; false = stops where it hits it
+	isDone : boolean,
+}
+type Slide = {
+	x : SlideAxis,
+	y : SlideAxis,
+}
+
+-- Moves a springing axis by deltaTime: a critically damped spring with the given speed (natural frequency),
+-- stepped exactly, relative to the target: x(t) = (x0 + (v0 + w * x0) * t) * e^(-w * t).
+-- Inline instead of a Spring object per axis: no allocation, and it runs on the same deltaTime as the ease
+-- (the Spring module runs on its own os.clock)
+const function stepSpring(axis : SlideAxis, deltaTime : number, speed : number)
+	const target = axis.springTarget
+	const offset = axis.position - target
+	const velocity = axis.velocity
+	const pull = velocity + speed * offset
+	const decay = math.exp(-speed * deltaTime)
+	const newOffset = (offset + pull * deltaTime) * decay
+	const newVelocity = (velocity - speed * pull * deltaTime) * decay
+
+	if math.abs(newOffset) < SlideRestDistance and math.abs(newVelocity) < SlideRestSpeed then
+		axis.position, axis.velocity, axis.isDone = target, 0, true
+		return
+	end
+	axis.position, axis.velocity = target + newOffset, newVelocity
+end
+
+-- Past the bounds with nowhere to go but further out (moving out, or the goal is out there too):
+-- the spring brings it back to the edge, starting with the velocity it has; returns true if it started
+const function bounceIfOut(axis : SlideAxis, goal : number, lo : number, hi : number) : boolean
+	const position = axis.position
+	if position < lo and goal < lo then
+		axis.springTarget = lo
+	elseif position > hi and goal > hi then
+		axis.springTarget = hi
+	else
+		return false
+	end
+
+	axis.isSpringing = true
+	return true
+end
+
+-- Moves one axis of a slide by deltaTime. lo / hi are the bounds of the element's top-left corner on that axis.
+-- The ease is first order: the distance left decays exponentially, x(t) = goal - (goal - x0) * e^(-t / timeConstant),
+-- so a free axis starting at velocity v covers v * timeConstant and slows down like friction
+-- (velocity = distance left / timeConstant)
+const function stepSlideAxis(
+	axis : SlideAxis,
+	deltaTime : number,
+	lo : number,
+	hi : number,
+	isBounceEnabled : boolean,
+	bounceSpeed : number
+)
+	if axis.isDone then
+		return
+	end
+
+	-- springing back from past the bounds, or to a side (see _Slide)
+	if axis.isSpringing then
+		stepSpring(axis, deltaTime, bounceSpeed)
+		return
+	end
+
+	local goal = axis.goal
+	const side = axis.side
+	if side < 0 then
+		goal = lo
+	elseif side > 0 then
+		goal = hi
+	end
+
+	local position = axis.position
+	const wasInside = position >= lo and position <= hi
+	if isBounceEnabled then
+		if bounceIfOut(axis, goal, lo, hi) then
+			stepSpring(axis, deltaTime, bounceSpeed)
+			return
+		end
+	elseif axis.isClamped or not wasInside then
+		-- eases into the edge; also how an element let go outside the bounds comes back in
+		goal = math.clamp(goal, lo, hi)
+	end
+
+	const timeConstant = axis.timeConstant
+	const previous = position
+	position += (goal - position) * (1 - math.exp(-deltaTime / timeConstant))
+	axis.position = position
+	axis.velocity = (goal - position) / timeConstant
+
+	if isBounceEnabled then
+		-- crossed an edge during this frame (heading further out): the spring takes over at the exact moment
+		-- it crossed, with the velocity it had there, and runs for the rest of the frame. Starting it only at the
+		-- frame's end let the weak friction carry the element up to a frame's worth of travel too far out
+		-- (~50 pixels at 3000 pixels per second and 60 fps)
+		local edge
+		if previous <= hi and position > hi and goal > hi then
+			edge = hi
+		elseif previous >= lo and position < lo and goal < lo then
+			edge = lo
+		end
+		if edge then
+			-- x(t) = goal - (goal - previous) * e^(-t / timeConstant) reaches the edge at:
+			const crossTime = -timeConstant * math.log((goal - edge) / (goal - previous))
+			axis.position = edge
+			axis.velocity = (goal - edge) / timeConstant
+			axis.isSpringing = true
+			axis.springTarget = edge
+			stepSpring(axis, math.max(deltaTime - crossTime, 0), bounceSpeed)
+			return
+		end
+	elseif wasInside and (position < lo or position > hi) then
+		-- free slide without bouncing: an edge stops the element where it hits it
+		axis.position, axis.velocity, axis.isDone = math.clamp(position, lo, hi), 0, true
+		return
+	end
+
+	if math.abs(goal - position) < SlideRestDistance and math.abs(axis.velocity) < SlideRestSpeed then
+		axis.position, axis.velocity, axis.isDone = goal, 0, true
+	end
 end
 
 type UDimConvertable = UDim | number
@@ -117,7 +277,7 @@ end
 const NoDragElement : DragElement = {Stop = function() end,} :: DragElement
 local LastDragElement : DragElement = NoDragElement
 
-const EndedUserInputTypes: {[Enum.UserInputType]: true} = {
+const PressUserInputTypes: {[Enum.UserInputType]: true} = {
 	[Enum.UserInputType.MouseButton1] = true,
 	[Enum.UserInputType.Touch] = true,
 }
@@ -126,14 +286,30 @@ const MovedUserInputTypes: {[Enum.UserInputType]: true} = {
 	[Enum.UserInputType.Touch] = true,
 }
 
+-- Where and when the latest press (mouse button 1 / touch) that's still held began. For touches, a GuiButton's
+-- MouseButton1Down can fire a moment after the finger already started moving (a quick flick can even be over
+-- by then); the drag starts from the press instead, so the element doesn't fall behind the finger
+local PressPosition : Vector2? = nil
+local PressClock = 0
+
 --- UIS Connections ---
 
-UIS.InputEnded:Connect(function(input : InputObject)
-	if not LastDragElement["_isActive"] then
+UIS.InputBegan:Connect(function(input : InputObject)
+	if not PressUserInputTypes[input.UserInputType] then
 		return
 	end
-	
-	if not EndedUserInputTypes[input.UserInputType] then
+	const inputPosition = input.Position
+	-- InputObject.Position is already in absolute space
+	PressPosition = Vector2.new(inputPosition.X, inputPosition.Y)
+	PressClock = os.clock()
+end)
+UIS.InputEnded:Connect(function(input : InputObject)
+	if not PressUserInputTypes[input.UserInputType] then
+		return
+	end
+	PressPosition = nil
+
+	if not LastDragElement["_isActive"] then
 		return
 	end
 	
@@ -161,7 +337,25 @@ UIS.InputChanged:Connect(function(input : InputObject)
 	end
 
 	-- InputObject.Position is already in absolute space
-	last._position.Target = Vector2.new(input.Position.X, input.Position.Y)
+	const pointer = Vector2.new(input.Position.X, input.Position.Y)
+
+	-- pointer velocity for the Sliding mode
+	if last._isSlidingModeEnabled then
+		const now = os.clock()
+		const index = last._moveIndex % MoveHistorySize + 1
+		last._moveIndex = index
+		last._moveTimes[index] = now
+		last._movePositions[index] = pointer
+		last._lastMoveTime = now
+	end
+
+	-- Sliding: the element sticks to the pointer 1:1 like Samsung's picture-in-picture (with the spring it would trail
+	-- behind a quick flick); Sticky: the spring follows it
+	if last._isSlidingModeEnabled then
+		last._position:Reset(pointer)
+	else
+		last._position.Target = pointer
+	end
 
 	last:Reposition()
 end)
@@ -175,6 +369,8 @@ DragElement.__index = DragElement
 
 export type DragElement = typeof(DragElement)
 export type DragHandle = (TextButton | ImageButton | GuiButton)
+-- see :ApplyPreset
+export type Preset = "Legacy" | "PictureInPicture"
 
 -- Finds the ScreenGui the element lives in and listens to its AbsoluteSize/AbsolutePosition,
 -- which change on viewport resizes, device switches and IgnoreGuiInset/ScreenInsets changes alike
@@ -288,11 +484,22 @@ function DragElement._KeepAlive(
 		self._springConnection:Disconnect()
 	end
 
-	self._springConnection = RunS.Heartbeat:Connect(function()
+	self._springConnection = RunS.Heartbeat:Connect(function(deltaTime : number)
+		-- a slide moves the element itself (see _Slide), the spring only holds where it is
+		if self._slide then
+			const isFinished = self:_StepSlide(deltaTime)
+			self:Reposition()
+			if not isFinished then
+				return
+			end
+		end
+
 		const isActive = self._isActive
 		if self._position:IsAtRest() and not isActive then
 			(self._springConnection :: RBXScriptConnection):Disconnect()
 			self._springConnection = nil
+			self:_EndSlide()
+			self._isLooseClampActive = false
 
 			self.OnDragCompleted:Fire(self._position.Target, self._contactConfirmed, self._lastTriggerHandle)
 			return
@@ -325,20 +532,45 @@ function DragElement.Reposition(self : DragElement)
 	const sensibility = self._sensibility
 	const absoluteSize = self._absoluteSize
 
-	-- absolute space position of the element's AnchorPoint
-	const absoluteX = math.clamp(
-		startObjectPos.X + (currentSpringState.X - startMousePos.X) * sensibility,
-		self._minInputX,
-		self._maxInputX
-	) + absoluteSize.X
-		*	self._anchorX
+	-- absolute space position of the element's top-left corner
+	local topLeftX = startObjectPos.X + (currentSpringState.X - startMousePos.X) * sensibility
+	local topLeftY = startObjectPos.Y + (currentSpringState.Y - startMousePos.Y) * sensibility
 
-	const absoluteY = math.clamp(
-		startObjectPos.Y + (currentSpringState.Y - startMousePos.Y) * sensibility,
-		self._minInputY,
-		self._maxInputY
-	) + absoluteSize.Y
-		*	self._anchorY
+	-- clamped to the bounds, unless:
+	-- - a slide is running, it keeps to the bounds itself (see stepSlideAxis)
+	-- - it's dragged and SetIsDragOutOfBoundsEnabled allows leaving them
+	-- - it's let go and SetIsBounceOutOfBoundsEnabled lets it fly out while it moves
+	const isActive = self._isActive
+	local isClamped = true
+	if self._slide then
+		isClamped = false
+	elseif isActive then
+		isClamped = not self._isDragOutOfBoundsEnabled
+	elseif self._isBounceOutOfBoundsEnabled then
+		-- only while it still moves: a resting element is re-clamped (e.g. after the screen got resized)
+		isClamped = self._position:IsAtRest()
+	end
+
+	if isClamped then
+		if not isActive and self._isLooseClampActive then
+			-- let go outside the bounds: it may come back in, but not go out any further (see _StartLooseClamp)
+			topLeftX = math.clamp(topLeftX, self._looseMinX, self._looseMaxX)
+			topLeftY = math.clamp(topLeftY, self._looseMinY, self._looseMaxY)
+			self._looseMinX = math.min(self._minInputX, topLeftX)
+			self._looseMaxX = math.max(self._maxInputX, topLeftX)
+			self._looseMinY = math.min(self._minInputY, topLeftY)
+			self._looseMaxY = math.max(self._maxInputY, topLeftY)
+		else
+			topLeftX = math.clamp(topLeftX, self._minInputX, self._maxInputX)
+			topLeftY = math.clamp(topLeftY, self._minInputY, self._maxInputY)
+		end
+	end
+	self._topLeftX = topLeftX
+	self._topLeftY = topLeftY
+
+	-- absolute space position of the element's AnchorPoint
+	const absoluteX = topLeftX + absoluteSize.X * self._anchorX
+	const absoluteY = topLeftY + absoluteSize.Y * self._anchorY
 
 	-- Position offsets start where the parent starts
 	const parentOrigin = self:_GetParentOrigin()
@@ -355,7 +587,6 @@ function DragElement.Reposition(self : DragElement)
 	-- Only keep the spring loop alive while something is still moving.
 	-- A plain re-clamp (viewport resize, IgnoreGuiInset change) must not start a loop,
 	-- otherwise it would fire OnDragCompleted for a drag that never happened.
-	const isActive = self._isActive
 	if isActive or not self._position:IsAtRest() then
 		self:_KeepAlive(true)
         return
@@ -370,16 +601,18 @@ end
 function DragElement._OnDragInit(
 	self : DragElement
 )
-	self:_StartFrom(self._dragElement.AbsolutePosition)
+	-- from where the press began (see PressPosition), if it's still held
+	self:_StartFrom(self._dragElement.AbsolutePosition, PressPosition)
 end
 
 -- Puts the start of a (new) drag at startObjectPos (absolute top-left corner of the element) and the current pointer
 function DragElement._StartFrom(
 	self : DragElement,
-	startObjectPos : Vector2
+	startObjectPos : Vector2,
+	startPointer : Vector2?
 )
 	-- GetMouseLocation starts at the very top of the screen, absolute space starts below the TopBar
-	const startMousePos = UIS:GetMouseLocation() - GuiS:GetGuiInset()
+	const startMousePos = startPointer or UIS:GetMouseLocation() - GuiS:GetGuiInset()
 
 	self._startMousePos = startMousePos :: Vector2
 	self._startObjectPos = startObjectPos :: Vector2
@@ -405,6 +638,8 @@ function DragElement.SetPosition(
 
 	const previouslyBlocked = self["_blocked"]
 	self["_blocked"] = true
+	self:_EndSlide()
+	self._isLooseClampActive = false
 
 	if typeof(newDragElementPosition) == "UDim2" then
 		self._dragElement.Position = newDragElementPosition
@@ -430,7 +665,9 @@ function DragElement.SetDamping(
 		return self
 	end
 
-	self._position.Damping = sgn(damping, DefaultDamping)
+	const value = sgn(damping, DefaultDamping)
+	self._damping = value -- also used by slides bouncing back from past the bounds
+	self._position.Damping = value
 	return self
 end
 
@@ -443,7 +680,9 @@ function DragElement.SetSpeed(
 		return self
 	end
 
-	self._position.Speed = sgn(speed, DefaultSpeed)
+	const value = sgn(speed, DefaultSpeed)
+	self._speed = value -- also used by slides bouncing back from past the bounds
+	self._position.Speed = value
 	return self
 end
 
@@ -494,6 +733,340 @@ function DragElement.SetDragStartDelay(
 	return self
 end
 
+-- false (default) = Sticky: the goal is where the pointer was let go, the element springs (orbits) around it until it settles
+-- true = Sliding: the element keeps sliding in the direction it was thrown and slows down
+function DragElement.SetIsSlidingModeEnabled(
+	self : DragElement,
+	isSlidingModeEnabled : boolean?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._isSlidingModeEnabled = isSlidingModeEnabled == true
+	return self
+end
+
+-- Only matters in the Sliding mode
+-- true (default) = like Samsung's picture-in-picture: X is brought to a side (where it's heading), Y slides on and stays within the bounds
+-- false = both axes slide on in the thrown direction; an edge stops the element where it hits it
+function DragElement.SetIsSlideClampedToBounds(
+	self : DragElement,
+	isSlideClampedToBounds : boolean?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._isSlideClampedToBounds = isSlideClampedToBounds ~= false
+	return self
+end
+
+-- Only matters in the Sliding mode: the slide's time constant in seconds, like a friction. A throw covers the release
+-- velocity * slideTime and keeps sliding for a few times slideTime; more = farther and longer (it always leaves at the
+-- pointer's speed). Also how fast X is brought to a side (isSlideClampedToBounds).
+-- Not a positive number (e.g. not given) = the mode's default: DefaultSlideTime (clamped) or DefaultFreeSlideTime
+function DragElement.SetSlideTime(
+	self : DragElement,
+	slideTime : number?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._slideTime = if type(slideTime) == "number" and slideTime > 0 then slideTime else nil
+	return self
+end
+
+-- Only matters in the Sliding mode: multiplies the throw's speed (1 by default), so a throw covers the release velocity
+-- * slideDistanceMultiplier * slideTime in the same time. 0 = not thrown; a negative one throws it the opposite way.
+-- Anything but 1 makes the element's speed jump at the release (2 = it leaves at twice the pointer's speed)
+function DragElement.SetSlideDistanceMultiplier(
+	self : DragElement,
+	slideDistanceMultiplier : number?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._slideDistanceMultiplier = sgn(slideDistanceMultiplier, DefaultSlideDistanceMultiplier)
+	return self
+end
+
+-- Only matters in the Sliding mode: the speed (natural frequency) of the critically damped spring that brings a slide
+-- back from past the bounds (isBounceOutOfBoundsEnabled), or X to a side it was thrown away from; lower = softer and
+-- longer. Not a positive number (e.g. not given) = DefaultSlideBounceSpeed, sqrt(700) like Android's picture-in-picture
+function DragElement.SetSlideBounceSpeed(
+	self : DragElement,
+	slideBounceSpeed : number?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._slideBounceSpeed = if type(slideBounceSpeed) == "number" and slideBounceSpeed > 0
+		then slideBounceSpeed
+		else DefaultSlideBounceSpeed
+	return self
+end
+
+-- true = after being let go, the element may fly past the bounds while it still moves and is brought back by a spring
+-- (with its damping and speed), like Samsung's picture-in-picture bouncing off the screen's edges.
+-- A Sticky element just isn't clamped until it rests: with a damping below 1 it swings out and back
+-- false (default) = it never leaves the bounds
+function DragElement.SetIsBounceOutOfBoundsEnabled(
+	self : DragElement,
+	isBounceOutOfBoundsEnabled : boolean?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._isBounceOutOfBoundsEnabled = isBounceOutOfBoundsEnabled == true
+	return self
+end
+
+-- true = the element follows the pointer outside the bounds too, and is brought back in once let go
+-- false (default) = it's held at the edge while dragged past it
+function DragElement.SetIsDragOutOfBoundsEnabled(
+	self : DragElement,
+	isDragOutOfBoundsEnabled : boolean?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	self._isDragOutOfBoundsEnabled = isDragOutOfBoundsEnabled == true
+	return self
+end
+
+-- Applies a whole behaviour at once, by chaining the setters above (so it's chainable too). It sets the behaviour
+-- options (modes, slide time, multiplier, bounce speed, drag start delay), never damping, speed, padding or sensibility:
+-- "Legacy" = the constructor's defaults: Sticky, it stays where it's let go (how it always worked)
+-- "PictureInPicture" = Android's (and Samsung's) picture-in-picture: slides, goes to a side, bounces off the edges, can be
+-- dragged outside the bounds and starts dragging right away
+-- More presets: add another elseif and its name to Preset
+-- if there's lots of Presets, migrate to a lookup table
+function DragElement.ApplyPreset(
+	self : DragElement,
+	preset : Preset
+) : DragElement
+	if preset == `Legacy` then
+		return self
+			:SetIsBounceOutOfBoundsEnabled(false)
+			:SetIsDragOutOfBoundsEnabled(false)
+			:SetIsSlidingModeEnabled(false)
+			:SetIsSlideClampedToBounds(true)
+			:SetSlideTime()
+			:SetSlideDistanceMultiplier()
+			:SetSlideBounceSpeed()
+			:SetDragStartDelay()
+	elseif preset == `PictureInPicture` then
+		return self
+			:SetIsBounceOutOfBoundsEnabled(true)
+			:SetIsDragOutOfBoundsEnabled(true)
+			:SetIsSlidingModeEnabled(true)
+			:SetIsSlideClampedToBounds(true)
+			:SetSlideTime()
+			:SetSlideDistanceMultiplier()
+			:SetSlideBounceSpeed()
+			:SetDragStartDelay(0)
+	end
+
+	warn(`GreatUIDrag ApplyPreset "preset" misinput: expected "Legacy" or "PictureInPicture", got {preset} of type {typeof(preset)}`)
+	return self
+end
+
+-- The bounds of the element's top-left corner (see _Recalculate) solved for the pointer, where the spring runs:
+-- the corner is at startObjectPos + (pointer - startMousePos) * sensibility (see Reposition);
+-- a negative sensibility swaps the min and the max
+function DragElement._GetPointerBounds(self : DragElement) : (Vector2?, Vector2?)
+	const startObjectPos = self._startObjectPos
+	const startMousePos = self._startMousePos
+	const sensibility = self._sensibility
+	if not (startObjectPos and startMousePos) or sensibility == 0 then
+		return nil, nil
+	end
+
+	const startMousePosX, startMousePosY = startMousePos.X, startMousePos.Y
+	const startObjectPosX, startObjectPosY = startObjectPos.X, startObjectPos.Y
+	const x1 = startMousePosX + (self._minInputX - startObjectPosX) / sensibility
+	const x2 = startMousePosX + (self._maxInputX - startObjectPosX) / sensibility
+	const y1 = startMousePosY + (self._minInputY - startObjectPosY) / sensibility
+	const y2 = startMousePosY + (self._maxInputY - startObjectPosY) / sensibility
+	return Vector2.new(math.min(x1, x2), math.min(y1, y2)), Vector2.new(math.max(x1, x2), math.max(y1, y2))
+end
+
+-- The pointer (spring) position that puts the element's top-left corner at x, y; the reverse of Reposition.
+-- Only valid while _startObjectPos and _startMousePos are set and the sensibility isn't 0
+function DragElement._ToPointer(self : DragElement, x : number, y : number) : Vector2
+	const startObjectPos = self._startObjectPos :: Vector2
+	const startMousePos = self._startMousePos :: Vector2
+	const sensibility = self._sensibility
+	return Vector2.new(
+		startMousePos.X + (x - startObjectPos.X) / sensibility,
+		startMousePos.Y + (y - startObjectPos.Y) / sensibility
+	)
+end
+
+-- The pointer's velocity over the last SlideSampleTime seconds before letting go (from the latest pointer moves)
+function DragElement._MeasureReleaseVelocity(self : DragElement) : Vector2
+	const times, positions = self._moveTimes, self._movePositions
+	const newest = self._moveIndex
+	const newestTime = times[newest]
+	if not newestTime then
+		return Vector2.zero
+	end
+
+	-- walk back to the latest move that's at least SlideSampleTime older (or the oldest one kept)
+	local oldest = newest
+	-- the back-th latest move (1 would be the newest itself); the ring buffer's indices are 1 to MoveHistorySize
+	-- this is a little more optimized way of `for step = 1, MoveHistorySize - 1 do` and ``(newest - step - 1)``
+	for back = 2, MoveHistorySize do
+		const index = (newest - back) % MoveHistorySize + 1
+		const t = times[index]
+		if not t or t > newestTime then
+			break -- not written yet (this drag), or wrapped around into newer ones
+		end
+		oldest = index
+		if newestTime - t >= SlideSampleTime then
+			break
+		end
+	end
+
+	const elapsed = newestTime - times[oldest]
+	if elapsed <= 0 then
+		return Vector2.zero
+	end
+	return (positions[newest] - positions[oldest]) / elapsed
+end
+
+-- Stops a running slide (see _Slide); the element stays where it is
+function DragElement._EndSlide(self : DragElement)
+	self._slide = nil
+end
+
+-- Sliding mode: once let go, the element is moved by a small simulation (see stepSlideAxis) instead of the spring,
+-- in the element's space (its absolute top-left corner), per axis:
+-- - each free axis slides on from the release velocity v and slows down like friction, covering v * slide time
+-- - X with isSlideClampedToBounds is brought to a side instead (the one the element's center is heading for)
+-- The spring only holds the element's current position meanwhile, so Reposition still places it
+function DragElement._Slide(self : DragElement)
+	const startObjectPos = self._startObjectPos
+	const startMousePos = self._startMousePos
+	const sensibility = self._sensibility
+	if not (startObjectPos and startMousePos) or sensibility == 0 then
+		return
+	end
+
+	const isClamped = self._isSlideClampedToBounds
+	const slideTime = self._slideTime or (if isClamped then DefaultSlideTime else DefaultFreeSlideTime)
+
+	-- not thrown if the pointer held still before being let go (or the multiplier is 0); it still
+	-- snaps to a side (clamped) and comes back in if it was let go outside the bounds
+	self._velocity = self:_MeasureReleaseVelocity()
+	local velocity = Vector2.zero
+	if os.clock() - self._lastMoveTime <= SlideStillTime then
+		-- pointer space -> element space, and the throw's speed multiplier (see SetSlideDistanceMultiplier)
+		velocity = self._velocity * (sensibility * self._slideDistanceMultiplier)
+	end
+	-- also where X is thrown to: the side its center is heading for (a flick throws it across)
+
+	const x, y = self._topLeftX, self._topLeftY
+	const minX, maxX = self._minInputX, self._maxInputX
+	const slideGoalX = x + velocity.X * slideTime
+
+	-- X with isSlideClampedToBounds goes to a side, like AOSP's PhysicsAnimator.flingThenSpring with
+	-- flingMustReachMinOrMax: the side is the one where the element would slide to (its projected position vs the
+	-- middle of the bounds). Held still (or too slowly), that's where its center is (0.49 vs 0.5 of the bounds)
+	local side = 0
+	local isXSpringing = false
+	if isClamped then
+		const middle = (minX + maxX) / 2
+		side = if slideGoalX < middle then -1 else 1
+		-- the direction it's thrown in; held still: towards the side its center is on (AOSP pushes it with 0.001)
+		const direction = if velocity.X < 0 then -1 elseif velocity.X > 0 then 1 elseif x < middle then -1 else 1
+		if side ~= direction then
+			-- thrown towards the other side, but not far enough to cross the middle: a spring brings it back,
+			-- starting with the velocity it has, so it carries on a bit before it turns
+			isXSpringing = true
+		elseif (side < 0 and slideGoalX < minX) or (side > 0 and slideGoalX > maxX) then
+			-- thrown hard enough to slide past that side: X keeps sliding, so it hits the edge at speed and
+			-- (isBounceOutOfBoundsEnabled) bounces off it, like Y
+			side = 0
+		end
+		-- otherwise it eases to that side: the fling's speed is raised just enough to reach the edge, which is a
+		-- first order ease with the slide's time constant
+	end
+
+	const slide : Slide = {
+		x = {
+			position = x,
+			velocity = velocity.X,
+			goal = slideGoalX,
+			timeConstant = slideTime,
+			side = side,
+			isSpringing = isXSpringing,
+			springTarget = if side < 0 then minX else maxX,
+			isClamped = isClamped,
+			isDone = false,
+		},
+		y = {
+			position = y,
+			velocity = velocity.Y,
+			goal = y + velocity.Y * slideTime,
+			timeConstant = slideTime,
+			side = 0,
+			isSpringing = false,
+			springTarget = 0,
+			isClamped = isClamped,
+			isDone = false,
+		},
+	}
+	self._slide = slide
+
+	-- OnDragReleased reports the estimated goal (where it stops without bouncing); the spring holds the element meanwhile
+	-- side = slide.x.side; slideGoalX = slide.x.goal;
+	const goalX = if side < 0 then minX elseif side > 0 then maxX else math.clamp(slideGoalX, minX, maxX)
+	const goalY = math.clamp(slide.y.goal, self._minInputY, self._maxInputY)
+	const spring = self._position
+	spring:Reset(self:_ToPointer(x, y))
+	spring.Target = self:_ToPointer(goalX, goalY)
+end
+
+-- Moves the running slide by deltaTime; returns true once both axes are done (the element is placed for good)
+function DragElement._StepSlide(self : DragElement, deltaTime : number) : boolean
+	const slide = self._slide
+	if not slide then
+		return true
+	end
+	const slideX, slideY = slide.x, slide.y
+
+	const isBounceEnabled = self._isBounceOutOfBoundsEnabled
+	const bounceSpeed = self._slideBounceSpeed
+	stepSlideAxis(slideX, deltaTime, self._minInputX, self._maxInputX, isBounceEnabled, bounceSpeed)
+	stepSlideAxis(slideY, deltaTime, self._minInputY, self._maxInputY, isBounceEnabled, bounceSpeed)
+
+	-- Reset: the spring stands still where the element is, so it's at rest once the slide ends
+	self._position:Reset(self:_ToPointer(slide.x.position, slide.y.position))
+
+	if slideX.isDone and slideY.isDone then
+		self._slide = nil
+		return true
+	end
+	return false
+end
+
+-- Brings the element back in (see SetIsDragOutOfBoundsEnabled), without letting it out any further:
+-- the bounds are widened to where the element was let go and shrink as it comes back (see Reposition)
+function DragElement._StartLooseClamp(self : DragElement)
+	self._isLooseClampActive = true
+	self._looseMinX = math.min(self._minInputX, self._topLeftX)
+	self._looseMaxX = math.max(self._maxInputX, self._topLeftX)
+	self._looseMinY = math.min(self._minInputY, self._topLeftY)
+	self._looseMaxY = math.max(self._maxInputY, self._topLeftY)
+end
+
 function DragElement.InitDrag(
 	self : DragElement,
 	triggerHandle : DragHandle
@@ -505,6 +1078,8 @@ function DragElement.InitDrag(
 
 	if self["_isActive"] then return end
 	LastDragElement:Stop()
+	self:_EndSlide() -- caught mid-slide
+	self._isLooseClampActive = false
 	self._startTime = time()
 	self._lastTriggerHandle = triggerHandle
 	self._isActive = true
@@ -513,6 +1088,16 @@ function DragElement.InitDrag(
 
 
 	self:_OnDragInit()
+
+	-- the pointer velocity starts from where (and when) the pointer was pressed
+	const now = os.clock()
+	self._velocity = Vector2.zero
+	table.clear(self._moveTimes)
+	table.clear(self._movePositions)
+	self._moveIndex = 1
+	self._moveTimes[1] = if PressPosition then PressClock else now
+	self._movePositions[1] = self._position.Target
+	self._lastMoveTime = now
 
 
 
@@ -531,7 +1116,28 @@ function DragElement.Stop(self : DragElement)
 	if self["_isActive"] ~= true then return end -- prevent double stop (prevents OnDragReleased from firing twice)
 	--warn(`STOPPING DragElement with self["_isActive"] = {self["_isActive"]}`)
 
+	-- places the element where the drag left it, which is where a slide or the way back in starts from (_topLeftX/Y)
+	if not self._blocked then
+		self:Reposition()
+	end
+
 	self._isActive = false
+	-- only if it was actually dragged (not just pressed)
+	if self._contactConfirmed then
+		if self._isSlidingModeEnabled then
+			self:_Slide()
+		elseif self._isBounceOutOfBoundsEnabled or self._isDragOutOfBoundsEnabled then
+			-- the element isn't (fully) clamped on its way, so the goal itself must be within the bounds
+			const low, high = self:_GetPointerBounds()
+			if low and high then
+				const spring = self._position
+				spring.Target = spring.Target:Max(low):Min(high)
+			end
+			if not self._isBounceOutOfBoundsEnabled then
+				self:_StartLooseClamp()
+			end
+		end
+	end
 	self:_KeepAlive()
 
 	self.OnDragReleased:Fire(self._position.Target, self._contactConfirmed, self._lastTriggerHandle)
@@ -629,7 +1235,13 @@ return function(
 	speed : number?,
 	paddingOptions : PaddingOptions,
 	sensibilityMultiplier : number?,
-	dragStartDelay : number?
+	dragStartDelay : number?,
+	isBounceOutOfBoundsEnabled : boolean?,
+	isDragOutOfBoundsEnabled : boolean?,
+	isSlidingModeEnabled : boolean?,
+	isSlideClampedToBounds : boolean?,
+	slideTime : number?,
+	slideDistanceMultiplier : number?
 ) : DragElement
 
 	assert(dragElement:IsA("GuiObject"), "dragElement MUST be any GuiObject Instance (e.g.: Frame, ImageLabel, ScrollingFrame, TextLabel, etc.)")
@@ -645,10 +1257,30 @@ return function(
 	self._rawPadding = normalizePadding(paddingOptions)
 	self._dragElement = dragElement
 	self._absoluteSize = dragElement.AbsoluteSize
-	self._position = Spring.new(dragElement.AbsolutePosition, sgn(damping, DefaultDamping), sgn(speed, DefaultSpeed) ) :: Spring.Spring<Vector2>
+	self._damping = sgn(damping, DefaultDamping)
+	self._speed = sgn(speed, DefaultSpeed)
+	self._position = Spring.new(dragElement.AbsolutePosition, self._damping, self._speed) :: Spring.Spring<Vector2>
 	self._isActive = false
 	self._sensibility = sgn(sensibilityMultiplier, DefaultSensibility)
 	self._delay = sgn(dragStartDelay, DefaultDragStartDelay)
+	self._isBounceOutOfBoundsEnabled = isBounceOutOfBoundsEnabled == true -- see :SetIsBounceOutOfBoundsEnabled
+	self._isDragOutOfBoundsEnabled = isDragOutOfBoundsEnabled == true -- see :SetIsDragOutOfBoundsEnabled
+	self._isSlidingModeEnabled = isSlidingModeEnabled == true -- see :SetIsSlidingModeEnabled
+	self._isSlideClampedToBounds = isSlideClampedToBounds ~= false -- see :SetIsSlideClampedToBounds
+	self._slideTime = if type(slideTime) == "number" and slideTime > 0 then slideTime else nil :: number? -- nil = the mode's default, see :SetSlideTime
+	self._slideDistanceMultiplier = sgn(slideDistanceMultiplier, DefaultSlideDistanceMultiplier) -- see :SetSlideDistanceMultiplier
+	self._slideBounceSpeed = DefaultSlideBounceSpeed -- see :SetSlideBounceSpeed
+	self._slide = nil :: Slide? -- set while a slide runs, see _Slide
+	self._isLooseClampActive = false -- see _StartLooseClamp
+	self._looseMinX = 0
+	self._looseMaxX = 0
+	self._looseMinY = 0
+	self._looseMaxY = 0
+	self._velocity = Vector2.zero -- the pointer's release velocity, only measured in the Sliding mode (see _MeasureReleaseVelocity)
+	self._moveTimes = {} :: {number} -- the latest pointer moves (ring buffer, see UIS.InputChanged)
+	self._movePositions = {} :: {Vector2}
+	self._moveIndex = 0
+	self._lastMoveTime = os.clock()
 	self._startTime = time()
 	self._contactConfirmed = nil :: boolean?
 	self._lastTriggerHandle = nil :: DragHandle?
@@ -676,6 +1308,8 @@ return function(
 	self._maxInputX = 0
 	self._minInputY = 0
 	self._maxInputY = 0
+	self._topLeftX = 0 -- the element's last clamped top-left corner (absolute), see Reposition
+	self._topLeftY = 0
     -- self._startMousePos = nil :: Vector2?
 	-- self._startObjectPos = nil :: Vector2?
 	self._springConnection = nil :: RBXScriptConnection?

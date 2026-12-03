@@ -1,3 +1,36 @@
+# v3.1.0
+
+### Added
+- New constructor arguments, after `dragStartDelay` (all optional, so 3.0.0 calls keep working): `isBounceOutOfBoundsEnabled`, `isDragOutOfBoundsEnabled`, `isSlidingModeEnabled`, `isSlideClampedToBounds`, `slideTime`, `slideDistanceMultiplier`. Each has a setter, plus `:SetSlideBounceSpeed(slideBounceSpeed)` (setter only). Like the 3.0.0 setters, they return the `DragElement` and apply the default when given something invalid
+- **Sliding mode**, `isSlidingModeEnabled` / `:SetIsSlidingModeEnabled(isSlidingModeEnabled)`
+    - `false` (default) is the **Sticky** mode, which is how it always worked: the goal is where the pointer was let go
+    - `true` is the **Sliding** mode, modelled on Android's picture-in-picture (AOSP's, which Samsung's is built on; checked against screen recordings of a Samsung phone):
+        - While dragged, the element sticks to the pointer 1:1 (no spring, which made it trail behind quick flicks)
+        - Once let go, it starts at the pointer's speed and slows down like friction: each axis eases first order and covers the release velocity × `slideTime`
+        - Letting go after holding still (for `0.08` seconds) doesn't throw it, and neither does a press that never became a drag
+        - The release velocity is measured over the last `0.05` seconds before letting go (from the latest pointer moves), so a flick right before letting go counts in full
+        - `OnDragReleased` reports the goal it's heading for; `OnDragCompleted` fires once the slide is within half a pixel of its goal and slower than 2 pixels per second, with where the element really stopped
+        - Grabbing the element mid-slide, or `:SetPosition`, ends the slide
+    - `isSlideClampedToBounds` / `:SetIsSlideClampedToBounds(isSlideClampedToBounds)`, only matters in the Sliding mode:
+        - `true` (default), like Android's picture-in-picture: Y slides on and eases into the edge instead of passing it. X always goes to a side, even after holding still: the side where the element's center would slide to (held still, a center at `0.49` of the bounds goes left; a flick throws it across). A throw towards the other side that doesn't reach the middle carries on a bit and springs back; one hard enough to pass its side slides into the edge like Y
+        - `false`: Free, both axes slide on in the thrown direction; an edge stops the element where it hits it
+    - `slideTime` / `:SetSlideTime(slideTime)`: the slide's time constant in seconds, like a friction (more = farther and longer; it always leaves at the pointer's speed). Default `0.125` clamped, the exact value of Android's picture-in-picture (a fling friction of `1.9`, which is `1 / (4.2 × 1.9)` seconds), and `0.3` for Free sliding
+    - `slideDistanceMultiplier` / `:SetSlideDistanceMultiplier(slideDistanceMultiplier)`: multiplies the throw's speed (default `1`), so it goes that many times as far in the same time. `0` = not thrown, a negative one throws it the opposite way;
+- **Bouncing out of bounds**, `isBounceOutOfBoundsEnabled` / `:SetIsBounceOutOfBoundsEnabled(isBounceOutOfBoundsEnabled)`: after being let go, the element may fly past the bounds while it still moves, and a spring brings it back
+    - Slides use Android's picture-in-picture spring: critically damped with a stiffness of `700` (speed `√700 ≈ 26.5`), changeable with `:SetSlideBounceSpeed(slideBounceSpeed)`. It takes over at the exact moment the element crosses an edge, not at the end of that frame
+    - A Sticky element simply isn't clamped until it rests (with a damping below `1` it swings out and back); its goal is clamped into the bounds
+- **Dragging out of bounds**, `isDragOutOfBoundsEnabled` / `:SetIsDragOutOfBoundsEnabled(isDragOutOfBoundsEnabled)`: the element follows the pointer outside the bounds too, and is brought back in once let go, never going further out on the way. Works in both modes
+- `:ApplyPreset(preset)` sets a whole behaviour at once by chaining the setters (chainable too), exported as `type Preset`:
+    - `"Legacy"`: the defaults (Sticky) (the defaults may change in the future with major releases, this will remain with the defaults as of v3.0.0)
+    - `"PictureInPicture"`: Android's (and Samsung's) picture-in-picture: Sliding, clamped, bouncing and draggable out of bounds, `dragStartDelay` `0`
+    - It never changes `damping`, `speed`, padding or sensibility (true for at least current presets)
+
+### Changed
+- Letting go repositions the element once more before anything else happens (so a slide starts exactly where the drag left it), which fires `OnPositionChanged` one extra time
+
+### Fixed
+- A drag now starts from where the press began (`UserInputService.InputBegan`), not from where the pointer is when the handle's `MouseButton1Down` fires. On touch screens that can be a moment later, after the finger already moved: the element lagged behind the finger, and a quick flick barely moved it before letting go
+
 # v3.0.0
 
 ### Added

@@ -10,12 +10,12 @@ Supports desktop and mobile, GUI insets, anchor points, viewport resizing, and C
 - **[Wally](<https://wally.run/package/coffilhg/greatuidrag>)**
 
     ```toml
-    GreatUIDrag = "coffilhg/greatuidrag@3.0.0"
+    GreatUIDrag = "coffilhg/greatuidrag@3.1.0"
     ```
-- **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.0.0>)**
+- **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.1.0>)**
 
     ```toml
-    GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.0.0"
+    GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.1.0"
     ```
 
 <!-- **[Creator Store](<https://create.roblox.com/store/category/gameplay?creatorName=coffilhg>)** ~ **[GreatUIDrag](<https://create.roblox.com/store/asset/123456789/GreatUIDrag>)**-->
@@ -27,6 +27,9 @@ Supports desktop and mobile, GUI insets, anchor points, viewport resizing, and C
 - CSS-like padding
 - Optionally multiple drag handles
 - Sensibility, speed and damping control
+- Sticky or Sliding mode (keep sliding after being thrown, like Samsung's picture-in-picture video)
+- Optionally bounce out of the bounds and back, and/or be dragged outside them
+- Setters for every option, to change them at any time
 - Automatically handles
     - Every `ScreenInsets` / `IgnoreGuiInset` / `SafeAreaCompatibility` combination, and changes to them
     - Elements nested in Frames and ScrollingFrames
@@ -51,7 +54,7 @@ Packages
 ```
 
 Then require it:
-```lua
+```luau
 local GreatUIDrag = require(path.To.GreatUIDrag)
 ```
 
@@ -59,24 +62,36 @@ local GreatUIDrag = require(path.To.GreatUIDrag)
 
 ## Quick Start
 
-```lua
+```luau
 GreatUIDrag(
     Frame,          -- GuiObject to move
     Frame.Header    -- Drag handle (TextButton / ImageButton) -- Optional for V2.0.0+
 )
 ```
 
+or like Android's (and Samsung's) picture-in-picture video player (v3.1.0+)
+
+```luau
+GreatUIDrag(Frame, Frame.Header):ApplyPreset("PictureInPicture")
+```
+
 or more explicit
 
-```lua
+```luau
 local drag = GreatUIDrag(
     Frame,                  -- GuiObject to move
     Frame.Header,           -- Drag handle (TextButton / ImageButton)
     1,                      -- Damping (Less = more like jelly)
     27,                     -- Speed (More = faster interpolation)
     {UDim.new(0.04, 8)},    -- Padding (Top, Right, Bottom, Left)
-    1,                      -- Sensibility (Useful for UI bigger than screen)
-    0.24                    -- Drag Start Delay (Useful to ignore simple clicks)
+    1,                      -- Sensibility (Useful for UI bigger than screen, or inverted drag: use     `-1`)
+    0.24,                   -- Drag Start Delay (Useful to ignore simple clicks)
+    false,                  -- Bounce out of bounds (true = bypasses edges while it moves, a spring brings it back)
+    false,                  -- Drag out of bounds (true = follows the pointer outside the bounds, comes back in once let go)
+    false,                  -- Sliding mode (true = keeps sliding after being let go)
+    true,                   -- Slide clamped to bounds (true = the X picks the side it was closest to or it was flung towards hard enough; false = X movement (sliding) is just as free as on the Y axis)
+    nil,                    -- Slide time (seconds; more = farther and longer; nil = 0.125 clamped / 0.3 free)
+    1                       -- Slide distance multiplier (throw speed × this; -1 = thrown the opposite way)
 )
 ```
 
@@ -84,7 +99,7 @@ local drag = GreatUIDrag(
 
 ## API
 
-```lua
+```luau
 GreatUIDrag(
     dragElement: GuiObject,
     dragHandle: ( DragHandle | {DragHandle} )?,
@@ -92,37 +107,43 @@ GreatUIDrag(
     speed: number?,
     paddingOptions: ( number | UDim | {number | UDim} )?,
     sensibilityMultiplier: number?,
-    dragStartDelay: number?
+    dragStartDelay: number?,
+    isBounceOutOfBoundsEnabled: boolean?,
+    isDragOutOfBoundsEnabled: boolean?,
+    isSlidingModeEnabled: boolean?,
+    isSlideClampedToBounds: boolean?,
+    slideTime: number?,
+    slideDistanceMultiplier: number?
 ): DragElement
 ```
 
 ## Parameters
 
-### `dragElement`
+### `dragElement` (V1.0.0+)
 > The UI object that will move.
 
-### `dragHandle` (optional for V2.0.0+)
+### `dragHandle` (V1.0.0+, optional for V2.0.0+)
 > A `TextButton` or `ImageButton`
 >
 > OR an array (table) of them
 >
 > More can be added using `:AddHandle` for V2.0.0+
 
-### `damping` (optional)
+### `damping` (optional, V1.0.0+)
 > Spring damping factor
 > Default = `1`
 >
 > Lower = bouncier
 > Higher = stiffer
 
-### `speed` (optional)
+### `speed` (optional, V1.0.0+)
 > Spring speed
 >
 > Default = `27`
 >
 > Before v3.0.0 the default was `27 / sensibilityMultiplier`
 
-### `paddingOptions` (optional)
+### `paddingOptions` (optional, V1.0.0+)
 > CSS-like syntax:
 
 | Input                      | Result                                                                       |
@@ -135,23 +156,83 @@ GreatUIDrag(
 
 > Each value can be an UDim or a number, which will be converted into UDim.new(0, number) (pixels)
 
-### `sensibilityMultiplier` (optional)
+### `sensibilityMultiplier` (optional, V1.0.0+)
 > Drag sensitivity
 > 
 > Default = `1`
 
-### `dragStartDelay` (optional)
+### `dragStartDelay` (optional, V2.0.0+)
 > Minimal Press & Hold time (Delay) for Drag to start
 >
 > `OnDragStarted` Fires once this time has passed, after the `OnDragContact`, which fires the instant the DragElement is Pressed
 > 
 > Default = `0.24`
 
+### `isBounceOutOfBoundsEnabled` (optional, v3.1.0+)
+> `true` = after being let go, the element may fly past the bounds while it's still moving (excited); a spring brings it back to the edge. A slide uses the spring of Android's (and Samsung's) picture-in-picture: critically damped, stiffness `700` (a speed of `√700 ≈ 26.5`), changeable with `:SetSlideBounceSpeed`
+>
+> A Sticky element simply isn't clamped until it rests (its own spring brings it back), so with a `damping` below `1` it swings out of the bounds and back (you could say it orbits freely)
+>
+> Default = `false`
+
+### `isDragOutOfBoundsEnabled` (optional, v3.1.0+)
+> `true` = the element follows the pointer outside the bounds too; once let go, it's brought back in (and never goes further out on the way)
+>
+> Default = `false`
+
+### `isSlidingModeEnabled` (optional, v3.1.0+)
+> `false` = **Sticky**: the goal is where the pointer was let go, the element springs (orbits) around it until it settles (rests)
+>
+> `true` = **Sliding**: while dragged, the element sticks to the pointer 1:1 (no spring); once let go, it keeps sliding in the direction it was thrown and slows down like friction, like Samsung's picture-in-picture video. Letting go after holding still, doesn't throw it
+>
+> Default = `false`
+
+### `isSlideClampedToBounds` (optional, v3.1.0+)
+> Only matters in the Sliding mode
+>
+> `true` = like Samsung's picture-in-picture video:
+> - X is always brought to a side, even after holding still. Where the element's **center** would slide to decides, not the pointer: held still (or thrown too slowly), a center at `< 0.5` of the bounds goes left, while a flick throws it across to the other side. A throw towards the other side that doesn't reach the middle carries on a bit and springs back. Thrown hard enough to slide past its side, it slides into the edge at speed like Y does (and bounces off it with `isBounceOutOfBoundsEnabled`)
+> - Y slides on (the release velocity × `0.125` or `slideTime` seconds) and eases into the edge instead of passing it
+>
+> `false` = both axes slide freely in the thrown direction (the release velocity × `0.3` or `slideTime` seconds); an edge stops the element where it hits it
+>
+> Either way it starts at the pointer's speed and slows down like friction, regardless of `damping` and `speed`
+>
+> Default = `true`
+
+### `slideTime` (optional, v3.1.0+)
+> Only matters in the Sliding mode
+>
+> The slide's time constant in seconds, like a friction: a throw covers the release velocity × this, so more = farther and longer. It always leaves at the pointer's speed. Also how fast X is brought to a side (`isSlideClampedToBounds`)
+>
+> Default (or anything that isn't a positive number) = `0.125` (with `isSlideClampedToBounds = true`, Android's picture-in-picture) or `0.3` otherwise
+>
+> Android's picture-in-picture describes it as a friction `f`: `slideTime = 1 / (4.2 × f)` (its `1.9` is the `0.125`)
+
+### `slideDistanceMultiplier` (optional, v3.1.0+)
+> Only matters in the Sliding mode
+>
+> Multiplies the throw's speed: a throw covers the release velocity × this × `slideTime`, in the same time
+>
+> `0` = not thrown at all; a negative one throws it the opposite way.
+>
+> Default = `1`
+
 ## Returned Object (`DragElement`) Methods
 
-```lua
+```luau
 local MyDragElement = GreatUIDrag(...)
 ```
+
+### `MyDragElement:ApplyPreset(preset: "Legacy" | "PictureInPicture"): DragElement` (v3.1.0+)
+> Sets a whole behaviour at once by chaining the setters below, and can be chained too. It sets the behaviour options (the modes, `slideTime`, `slideDistanceMultiplier`, the slide bounce speed and `dragStartDelay`), never `damping`, `speed`, padding or sensibility, at least with current presets
+>
+> - `"Legacy"`: the defaults, **Sticky**: it stays where it's let go, like it always did
+> - `"PictureInPicture"`: like Android's (and Samsung's) picture-in-picture: Sliding, clamped to bounds (X goes to a side), bouncing out of bounds, draggable out of bounds, and a `dragStartDelay` of `0`
+>
+> ```luau
+> GreatUIDrag(Frame, Frame.Header):ApplyPreset("PictureInPicture"):SetDragStartDelay(0.12)
+> ```
 
 ### `MyDragElement:AddHandle(dragHandle: ( DragHandle | {DragHandle} )?)`
 > "`type DragHandle = (TextButton | ImageButton | GuiButton)`"
@@ -194,10 +275,17 @@ local MyDragElement = GreatUIDrag(...)
 ### `MyDragElement:SetPadding(paddingOptions: ( number | UDim | {number | UDim} )?): DragElement`
 ### `MyDragElement:SetSensibilityMultiplier(sensibilityMultiplier: number?): DragElement`
 ### `MyDragElement:SetDragStartDelay(dragStartDelay: number?): DragElement`
+### `MyDragElement:SetIsSlidingModeEnabled(isSlidingModeEnabled: boolean?): DragElement`
+### `MyDragElement:SetIsSlideClampedToBounds(isSlideClampedToBounds: boolean?): DragElement`
+### `MyDragElement:SetSlideTime(slideTime: number?): DragElement`
+### `MyDragElement:SetSlideDistanceMultiplier(slideDistanceMultiplier: number?): DragElement`
+### `MyDragElement:SetSlideBounceSpeed(slideBounceSpeed: number?): DragElement`
+### `MyDragElement:SetIsBounceOutOfBoundsEnabled(isBounceOutOfBoundsEnabled: boolean?): DragElement`
+### `MyDragElement:SetIsDragOutOfBoundsEnabled(isDragOutOfBoundsEnabled: boolean?): DragElement`
 > Change the options given on creation (see [Parameters](#parameters)), with the same defaults: if the value isn't a number/expected type (e.g. not given), the default is applied
 >
 > They return the `DragElement`, so they can be chained:
-> ```lua
+> ```luau
 > MyDragElement:SetSpeed(40):SetPadding({10, 20})
 > ```
 >
@@ -225,7 +313,7 @@ All of the events are **Signal** Objects instantiated via **LemonSignal**
 > `wasDragged` is an alias for `IsDragStartFiredBeforeReleased` (how it is commented in the source)
 
 Example usage:
-```lua
+```luau
 MyDragElement.OnDragReleased:Connect(function(finalGoal, wasDragged, handle)
     if not wasDragged then
         print("just a click on", handle)
@@ -246,6 +334,7 @@ end)
 - The element is kept inside its ScreenGui's area (minus the padding), so with `ScreenInsets.None` it can be dragged under a phone's notch (given 0 padding)
 - To react to a `DragElement` being destroyed, connect to the `dragElement`'s own `Destroying` event. Check `:IsDestroyed()` if you need to know later
 - Setting `dragElement.Parent = nil` is not `dragElement:Destroy()`, therefore it does not automatically call `DragElement:Destroy()`
+- The Sliding mode's physics (the `0.125` second slide time, the bounce spring's stiffness of `700`, how X picks a side) are modelled on the picture-in-picture of the [Android Open Source Project](<https://source.android.com>) (Apache-2.0) and measured on a Samsung phone; no AOSP code is included. Android is a trademark of Google LLC; Samsung and One UI are trademarks of Samsung Electronics Co., Ltd. GreatUIDrag isn't affiliated with or endorsed by either
 
 ---
 
