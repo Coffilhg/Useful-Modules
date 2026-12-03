@@ -103,27 +103,27 @@ Each branch is a separate module/collection, the LICENSE may vary (but is mostly
 	>
 	> **[Useful-Modules/CreateInstance](<https://github.com/Coffilhg/Useful-Modules/tree/CreateInstance>)**
 	> 
-	> **1! [Wally CreateInstance](<https://wally.run/package/coffilhg/createinstance>)**
+	> **!1 [Wally CreateInstance](<https://wally.run/package/coffilhg/createinstance>)**
 	> ```toml
 	> CreateInstance = "coffilhg/createinstance@0.2.0"
 	> ```
-	> **2" [Wally CreateInstanceCoffee](<https://wally.run/package/coffilhg/createinstancecoffee>)**
+	> **!2 [Wally CreateInstanceCoffee](<https://wally.run/package/coffilhg/createinstancecoffee>)**
 	> ```toml
 	> CreateInstanceCoffee = "coffilhg/createinstancecoffee@0.2.0"
 	> ```
-	> **3# [Wally CreateInstanceReaction](<https://wally.run/package/coffilhg/createinstancereaction>)**
+	> **!3 [Wally CreateInstanceReaction](<https://wally.run/package/coffilhg/createinstancereaction>)**
 	> ```toml
 	> CreateInstanceReaction = "coffilhg/createinstancereaction@0.2.0"
 	> ```
-	> **1! [Rotriever CreateInstance](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstance/0.2.0>)**
+	> **"1 [Rotriever CreateInstance](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstance/0.2.0>)**
 	> ```toml
 	> CreateInstance = "github.com/Coffilhg/Useful-Modules@CreateInstance/0.2.0"
 	> ```
-	> **2" [Rotriever CreateInstanceCoffee](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceCoffee/0.2.0>)**
+	> **"2 [Rotriever CreateInstanceCoffee](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceCoffee/0.2.0>)**
 	> ```toml
 	> CreateInstanceCoffee = "github.com/Coffilhg/Useful-Modules@CreateInstanceCoffee/0.2.0"
 	> ```
-	> **3# [Rotriever CreateInstanceReaction](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceReaction/0.2.0>)**
+	> **"3 [Rotriever CreateInstanceReaction](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceReaction/0.2.0>)**
 	> ```toml
 	> CreateInstanceReaction = "github.com/Coffilhg/Useful-Modules@CreateInstanceReaction/0.2.0"
 	> ```
@@ -209,15 +209,15 @@ Each branch is a separate module/collection, the LICENSE may vary (but is mostly
 	>
 	> **[Useful-Modules/GreatUIDrag](<https://github.com/Coffilhg/Useful-Modules/tree/GreatUIDrag>)**
 	> 
-	> **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/2.0.1>)**
+	> **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.1.0>)**
 	> ```toml
-	> GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/2.0.1"
+	> GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.1.0"
 	> ```
 	> **[Wally](<https://wally.run/package/coffilhg/greatuidrag>)**
 	> ```toml
-	> GreatUIDrag = "coffilhg/greatuidrag@2.0.1"
+	> GreatUIDrag = "coffilhg/greatuidrag@3.1.0"
 	> ```
-	> **Dependencies ~>** *[CoffeeObjects](<https://github.com/Coffilhg/Useful-Modules/tree/CoffeeObjects>) | [GUICompatibility](<https://github.com/Coffilhg/Useful-Modules/tree/GUICompatibility>) | [LemonSignal](<https://github.com/Data-Oriented-House/LemonSignal>) | [_Spring (by @crusherfire | https://www.roblox.com/users/80102935/profile)](<https://create.roblox.com/store/asset/71132874095126/Spring-Module>)*
+	> **Dependencies ~>** *[LemonSignal](<https://github.com/Data-Oriented-House/LemonSignal>) | [_Spring (by @crusherfire | https://www.roblox.com/users/80102935/profile)](<https://create.roblox.com/store/asset/71132874095126/Spring-Module>)*
 - **[HumanoidCameraOffsetController](<https://github.com/Coffilhg/Useful-Modules/tree/HumanoidCameraOffsetController>)**
 
 	> **Apache-2.0**
@@ -540,15 +540,13 @@ local Branches: {[number]: BranchInfo} = {
         License = "MPL-2.0",
         Links = {
             Wally = {
-                Content = `GreatUIDrag = "coffilhg/greatuidrag@2.0.1"`,
+                Content = `GreatUIDrag = "coffilhg/greatuidrag@3.1.0"`,
             },
             Rotriever = {
-                Content = `GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/2.0.1"`,
+                Content = `GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.1.0"`,
             },
         },
         Dependencies = {
-            Ds.CoffeeObjects,
-            Ds.GUICompatibility,
             Ds._Spring,
             Ds.LemonSignal,
         },
@@ -687,22 +685,22 @@ local Branches: {[number]: BranchInfo} = {
       ModuleNamePascalCase = "CreateInstance",
       License = "MPL-2.0",
       Links = {
-        [`1! [Rotriever CreateInstance](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstance/0.2.0>)`] = {
+        [`"1 [Rotriever CreateInstance](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstance/0.2.0>)`] = {
             Content = `CreateInstance = "github.com/Coffilhg/Useful-Modules@CreateInstance/0.2.0"`,
         },
-        [`1! [Wally CreateInstance](<https://wally.run/package/coffilhg/createinstance>)`] = {
+        [`!1 [Wally CreateInstance](<https://wally.run/package/coffilhg/createinstance>)`] = {
             Content = `CreateInstance = "coffilhg/createinstance@0.2.0"`,
         },
-        [`2" [Rotriever CreateInstanceCoffee](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceCoffee/0.2.0>)`] = {
+        [`"2 [Rotriever CreateInstanceCoffee](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceCoffee/0.2.0>)`] = {
             Content = `CreateInstanceCoffee = "github.com/Coffilhg/Useful-Modules@CreateInstanceCoffee/0.2.0"`,
         },
-        [`2" [Wally CreateInstanceCoffee](<https://wally.run/package/coffilhg/createinstancecoffee>)`] = {
+        [`!2 [Wally CreateInstanceCoffee](<https://wally.run/package/coffilhg/createinstancecoffee>)`] = {
             Content = `CreateInstanceCoffee = "coffilhg/createinstancecoffee@0.2.0"`,
         },
-        [`3# [Rotriever CreateInstanceReaction](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceReaction/0.2.0>)`] = {
+        [`"3 [Rotriever CreateInstanceReaction](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vCreateInstanceReaction/0.2.0>)`] = {
             Content = `CreateInstanceReaction = "github.com/Coffilhg/Useful-Modules@CreateInstanceReaction/0.2.0"`,
         },
-        [`3# [Wally CreateInstanceReaction](<https://wally.run/package/coffilhg/createinstancereaction>)`] = {
+        [`!3 [Wally CreateInstanceReaction](<https://wally.run/package/coffilhg/createinstancereaction>)`] = {
             Content = `CreateInstanceReaction = "coffilhg/createinstancereaction@0.2.0"`,
           },
       },
@@ -798,6 +796,7 @@ for _, branch in ipairs(Branches) do
     Shorthand(moduleName, gitHubRepositoryLink, license)
     continue
   end
+  table.sort(serviceLinks)
   table.insert(result, table.concat(serviceLinks, "\n"))
 
     const dependencies = branch.Dependencies
