@@ -1,5 +1,5 @@
 --[[--
-    GreatUIDrag V3.1.0
+    GreatUIDrag V3.2.0
     Copyright © 2026 Coffilhg (Roblox UserId 517222346)
 
     This Source Code Form is subject to the terms of the Mozilla Public
@@ -371,9 +371,12 @@ export type DragElement = typeof(DragElement)
 export type DragHandle = (TextButton | ImageButton | GuiButton)
 -- see :ApplyPreset
 export type Preset = "Legacy" | "PictureInPicture"
+-- see :SetBounds
+export type Bounds = GuiObject | ScreenGui | boolean
 
 -- Finds the ScreenGui the element lives in and listens to its AbsoluteSize/AbsolutePosition,
--- which change on viewport resizes, device switches and IgnoreGuiInset/ScreenInsets changes alike
+-- which change on viewport resizes, device switches and IgnoreGuiInset/ScreenInsets changes alike.
+-- Same for the bounds object (see :SetBounds), if it's not the ScreenGui itself
 function DragElement._AdjustScreenGui(self : DragElement)
 	const screenConnections = self._screenConnections
 	for _, connection in screenConnections do
@@ -400,7 +403,63 @@ function DragElement._AdjustScreenGui(self : DragElement)
 	table.insert(screenConnections, screenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(onScreenChanged))
 	table.insert(screenConnections, screenGui:GetPropertyChangedSignal("AbsolutePosition"):Connect(onScreenChanged))
 
+	const boundsObject = self:_GetBoundsObject()
+	if boundsObject and boundsObject ~= screenGui then
+		table.insert(screenConnections, boundsObject:GetPropertyChangedSignal("AbsoluteSize"):Connect(onScreenChanged))
+		table.insert(screenConnections, boundsObject:GetPropertyChangedSignal("AbsolutePosition"):Connect(onScreenChanged))
+		if boundsObject:IsA("ScrollingFrame") then
+			table.insert(screenConnections, boundsObject:GetPropertyChangedSignal("AbsoluteCanvasSize"):Connect(onScreenChanged))
+		end
+	end
+
+	const bounds = self._bounds
+	if typeof(bounds) == "Instance" then
+		-- a bounds object that gets destroyed hands the bounds back to the ScreenGui
+		-- (no warn: it's usually destroyed together with the element anyway)
+		table.insert(screenConnections, bounds.Destroying:Connect(function()
+			self._bounds = nil
+			self:_AdjustScreenGui()
+			self:_Refit()
+		end))
+		-- SetBounds refuses the dragElement itself and anything inside of it, but a bounds object can
+		-- still be reparented inside of the dragElement later, that would cause unexpected behavior
+		table.insert(screenConnections, bounds.AncestryChanged:Connect(function()
+			if bounds:IsDescendantOf(self._dragElement) then
+				warn(`GreatUIDrag bounds {bounds:GetFullName()} was moved inside of the element, falling back: using the ScreenGui`)
+				self._bounds = nil
+				self:_AdjustScreenGui()
+				self:_Refit()
+			end
+		end))
+	end
+
 	self:_Recalculate()
+end
+-- The object whose rectangle the element is kept in (see :SetBounds); nil while there's no ScreenGui
+function DragElement._GetBoundsObject(self : DragElement) : GuiBase2d?
+	const screenGui = self._screenGui
+	if not screenGui then
+		return nil
+	end
+
+	const bounds = self._bounds
+	if bounds == true then
+		const parent = self._dragElement.Parent
+		if parent and (parent:IsA("GuiObject") or parent:IsA("ScreenGui")) then
+			return parent :: GuiBase2d
+		end
+		-- e.g. a Folder in between
+		return screenGui
+	end
+	if typeof(bounds) == "Instance" then
+		-- moved inside of the element (see _AdjustScreenGui): the AncestryChanged handler drops it, 
+		-- but signals are deferred, so a re-fit (e.g. from its AbsolutePosition) may come first
+		if bounds:IsDescendantOf(self._dragElement) then
+			return screenGui
+		end
+		return bounds :: GuiBase2d
+	end
+	return screenGui
 end
 function DragElement._UpdateAnchorPoint(self : DragElement)
 	self._anchorX = self._dragElement.AnchorPoint.X
@@ -420,15 +479,23 @@ function DragElement._GetParentOrigin(self : DragElement) : Vector2
 	const screenGui = self._screenGui
 	return if screenGui then screenGui.AbsolutePosition else Vector2.zero
 end
--- Bounds (for the element's top-left corner) in absolute space: the ScreenGui's rectangle minus the padding
+-- Bounds (for the element's top-left corner) in absolute space: the bounds object's rectangle (see :SetBounds,
+-- the ScreenGui by default) minus the padding
 function DragElement._Recalculate(self : DragElement)
-	const screenGui = self._screenGui
-	if not screenGui then
+	const boundsObject = self:_GetBoundsObject()
+	if not boundsObject then
 		return
 	end
 
-	const origin = screenGui.AbsolutePosition
-	const size = screenGui.AbsoluteSize
+	local origin, size
+	if boundsObject:IsA("ScrollingFrame") then
+		-- its whole canvas, not just the visible window (the same space _GetParentOrigin uses for its children)
+		origin = boundsObject.AbsolutePosition - boundsObject.CanvasPosition
+		size = boundsObject.AbsoluteCanvasSize
+	else
+		origin = boundsObject.AbsolutePosition
+		size = boundsObject.AbsoluteSize
+	end
 	const oX, oY = origin.X, origin.Y
 	const sX, sY = size.X, size.Y
 	const absoluteSize = self._absoluteSize
@@ -451,9 +518,16 @@ function DragElement._Refit(self : DragElement)
 	if self:IsDestroyed() or self["_blocked"] then
 		return
 	end
-	-- Never been dragged yet: leave it where the developer put it
 	if not self._startObjectPos then
-		return
+		-- Never been dragged yet, bound to the ScreenGui: leave it where the developer put it (how it always worked)
+		if self._bounds == nil then
+			return
+		end
+		-- bound to its Parent or another object (see :SetBounds): it's kept inside of them from the start, and follows
+		-- them when they move or resize, dragged or not
+		self._startObjectPos = self._dragElement.AbsolutePosition
+		self._startMousePos = self._position.Position
+		self._parentOrigin = self:_GetParentOrigin()
 	end
 
 	self._absoluteSize = self._dragElement.AbsoluteSize
@@ -463,6 +537,7 @@ function DragElement._Refit(self : DragElement)
 	if not self._isActive and self._position:IsAtRest() then
 		self._startObjectPos = self._dragElement.AbsolutePosition
 		self._startMousePos = self._position.Position
+		self._parentOrigin = self:_GetParentOrigin() -- see _FollowParent
 	end
 
 	self:_Recalculate()
@@ -485,6 +560,8 @@ function DragElement._KeepAlive(
 	end
 
 	self._springConnection = RunS.Heartbeat:Connect(function(deltaTime : number)
+		-- before the slide steps, so it steps within the parent's current place
+		self:_FollowParent()
 		-- a slide moves the element itself (see _Slide), the spring only holds where it is
 		if self._slide then
 			const isFinished = self:_StepSlide(deltaTime)
@@ -520,6 +597,9 @@ function DragElement.Reposition(self : DragElement)
 		return
 	end
 	
+	-- the parent may have moved since the last time (see _FollowParent)
+	self:_FollowParent()
+
 	-- Never been dragged yet: nothing to reposition
 	const startObjectPos = self._startObjectPos
 	const startMousePos = self._startMousePos
@@ -572,10 +652,14 @@ function DragElement.Reposition(self : DragElement)
 	const absoluteX = topLeftX + absoluteSize.X * self._anchorX
 	const absoluteY = topLeftY + absoluteSize.Y * self._anchorY
 
-	-- Position offsets start where the parent starts
+	-- Position offsets start where the parent starts.
+	-- Rounded: UDim offsets are integers and writing a fraction truncates it. A re-fit computes the offset from the
+	-- element's AbsolutePosition (float32) minus its parent's, which may come out a hair below the integer it really is
+	-- (151.99997 for 152), and truncating that lost a pixel on every re-fit: an element bound to a parent that was
+	-- dragged around drifted towards the parent's top-left corner
 	const parentOrigin = self:_GetParentOrigin()
-	const offsetX = absoluteX - parentOrigin.X
-	const offsetY = absoluteY - parentOrigin.Y
+	const offsetX = math.round(absoluteX - parentOrigin.X)
+	const offsetY = math.round(absoluteY - parentOrigin.Y)
 
 	self.OnPositionChanged:Fire(offsetX, offsetY)
 
@@ -616,13 +700,16 @@ function DragElement._StartFrom(
 
 	self._startMousePos = startMousePos :: Vector2
 	self._startObjectPos = startObjectPos :: Vector2
+	self._parentOrigin = self:_GetParentOrigin() -- see _FollowParent
 
 
 	self._absoluteSize = self._dragElement.AbsoluteSize
 	self:_Recalculate()
 
-	self._position.Position = startMousePos
-	self._position.Target = startMousePos
+	-- Reset, not .Position and then .Target: in between, the old target pulled on the new position for the few microseconds
+	-- between both writes, which left a tiny velocity that kept IsAtRest() false for almost half a second
+	-- (so _Refit treated a resting element as moving)
+	self._position:Reset(startMousePos)
 end
 
 -- Immediately sets the Position of the DragElement and resets it's target
@@ -696,7 +783,7 @@ function DragElement.SetPadding(
 	end
 
 	self._rawPadding = normalizePadding(paddingOptions)
-	-- recalculates the bounds and re-clamps; a never dragged element gets its bounds on the first drag
+	-- recalculates the bounds and re-clamps; a never dragged element bound to the ScreenGui gets its bounds on the first drag
 	self:_Refit()
 	return self
 end
@@ -840,8 +927,48 @@ function DragElement.SetIsDragOutOfBoundsEnabled(
 	return self
 end
 
+-- Where the element is kept; the padding applies inside that rectangle:
+-- nil / false (default) = its ScreenGui, how it always worked
+-- true = its Parent, followed when it's reparented (the ScreenGui while the Parent isn't a GuiObject, e.g. a Folder)
+-- a GuiObject or ScreenGui = that object's rectangle, followed when it moves or resizes
+-- (the ScreenGui again once that object is destroyed)
+-- A ScrollingFrame's rectangle is its whole canvas, not just the visible window.
+-- The element is moved into the new bounds right away, and kept inside of them from then on (even if it was never dragged;
+-- only with the ScreenGui as bounds does an element that was never dragged stay where it was put, see _Refit)
+function DragElement.SetBounds(
+	self : DragElement,
+	bounds : Bounds?
+) : DragElement
+	if self:IsDestroyed() then
+		return self
+	end
+
+	const dragElement = self._dragElement
+	if bounds == true then
+		self._bounds = true
+	elseif bounds == nil or bounds == false then
+		self._bounds = nil
+	elseif typeof(bounds) == "Instance" and (bounds:IsA("GuiObject") or bounds:IsA("ScreenGui")) then
+		if bounds == dragElement or bounds:IsDescendantOf(dragElement) then
+			-- it would move along with the element
+			warn(`GreatUIDrag SetBounds "bounds" misinput: {bounds:GetFullName()} is the element itself or inside of it, using the ScreenGui`)
+			self._bounds = nil
+		else
+			self._bounds = bounds
+		end
+	else
+		warn(`GreatUIDrag SetBounds "bounds" misinput: expected GuiObject, ScreenGui, boolean or nil, got {bounds} with typeof {typeof(bounds)}, using the ScreenGui`)
+		self._bounds = nil
+	end
+
+	self:_AdjustScreenGui()
+	self:_Refit()
+	return self
+end
+
 -- Applies a whole behaviour at once, by chaining the setters above (so it's chainable too). It sets the behaviour
--- options (modes, slide time, multiplier, bounce speed, drag start delay), never damping, speed, padding or sensibility:
+-- options (modes, slide time, multiplier, bounce speed, drag start delay), never damping, speed, padding, sensibility
+-- or bounds:
 -- "Legacy" = the constructor's defaults: Sticky, it stays where it's let go (how it always worked)
 -- "PictureInPicture" = Android's (and Samsung's) picture-in-picture: slides, goes to a side, bounces off the edges, can be
 -- dragged outside the bounds and starts dragging right away
@@ -939,6 +1066,53 @@ function DragElement._MeasureReleaseVelocity(self : DragElement) : Vector2
 		return Vector2.zero
 	end
 	return (positions[newest] - positions[oldest]) / elapsed
+end
+
+-- Everything about the element's motion (the drag's start, the spring, a slide, the loose clamp) is kept in absolute
+-- space. While it still moves after being let go, its parent may move too (dragged around itself, a ScrollingFrame
+-- scrolled): that shift is added to all of it, so the element keeps moving within its parent instead of holding its
+-- place on the screen. While it's dragged it stays under the pointer instead (which is in absolute space too).
+-- A resting element needs none of this: nothing moves it, its Position offset already follows the parent
+function DragElement._FollowParent(self : DragElement)
+	const parentOrigin = self:_GetParentOrigin()
+	const previous = self._parentOrigin
+	self._parentOrigin = parentOrigin
+	if not previous or parentOrigin == previous then
+		return
+	end
+
+	-- the bounds may move with the parent (bounds = true, a ScrollingFrame's canvas), dragged or not: while it's
+	-- dragged, a scrolled canvas would otherwise keep clamping it to where the canvas was, letting it into the padding
+	self:_Recalculate()
+
+	-- the motion only while it moves on its own: the spring loop runs (see _KeepAlive) and it's not dragged
+	if self._isActive or not self._springConnection then
+		return
+	end
+
+	const shift = parentOrigin - previous
+	const dx, dy = shift.X, shift.Y
+	const startObjectPos = self._startObjectPos
+	if startObjectPos then
+		self._startObjectPos = startObjectPos + shift
+	end
+	self._topLeftX += dx
+	self._topLeftY += dy
+	self._looseMinX += dx
+	self._looseMaxX += dx
+	self._looseMinY += dy
+	self._looseMaxY += dy
+
+	const slide = self._slide
+	if slide then
+		const slideX, slideY = slide.x, slide.y
+		slideX.position += dx
+		slideX.goal += dx
+		slideX.springTarget += dx
+		slideY.position += dy
+		slideY.goal += dy
+		slideY.springTarget += dy
+	end
 end
 
 -- Stops a running slide (see _Slide); the element stays where it is
@@ -1241,7 +1415,8 @@ return function(
 	isSlidingModeEnabled : boolean?,
 	isSlideClampedToBounds : boolean?,
 	slideTime : number?,
-	slideDistanceMultiplier : number?
+	slideDistanceMultiplier : number?,
+	bounds : Bounds?
 ) : DragElement
 
 	assert(dragElement:IsA("GuiObject"), "dragElement MUST be any GuiObject Instance (e.g.: Frame, ImageLabel, ScrollingFrame, TextLabel, etc.)")
@@ -1301,6 +1476,7 @@ return function(
 	--- types compliance
 	self._blocked = nil :: boolean?
 	self._screenGui = nil :: ScreenGui?
+	self._bounds = nil :: (GuiObject | ScreenGui | true)? -- nil = the ScreenGui, see :SetBounds
 	self._screenConnections = {} :: {RBXScriptConnection}
 	self._anchorX = dragElement.AnchorPoint.X
 	self._anchorY = dragElement.AnchorPoint.Y
@@ -1308,6 +1484,7 @@ return function(
 	self._maxInputX = 0
 	self._minInputY = 0
 	self._maxInputY = 0
+	self._parentOrigin = nil :: Vector2? -- where the parent was the last time the element was placed, see _FollowParent
 	self._topLeftX = 0 -- the element's last clamped top-left corner (absolute), see Reposition
 	self._topLeftY = 0
     -- self._startMousePos = nil :: Vector2?
@@ -1322,13 +1499,19 @@ return function(
 	-- to skip repositioning before the element was ever dragged.
 
 
-
-	self:_AdjustScreenGui()
+	-- if you ever remove `SetBounds` here, bring back `_AdjustScreenGui`, cuz
+	-- in V3.1.0 -> V3.2.0 `_AdjustScreenGui` was replaced with `SetBounds`
+	self:SetBounds(bounds) -- also finds the ScreenGui (_AdjustScreenGui)
 	table.insert(
         connections,
         -- AncestryChanged (not only Parent): moving an ancestor into another ScreenGui counts too
         dragElement.AncestryChanged:Connect(function()
             self:_AdjustScreenGui()
+            -- bounds = true: a new Parent is new bounds, so it's moved into them right away
+            -- (AbsolutePosition is already up to date here, the signal fires deferred)
+            if self._bounds == true then
+                self:_Refit()
+            end
         end)
     )
 
@@ -1345,6 +1528,13 @@ return function(
         connections,
         dragElement:GetPropertyChangedSignal("AnchorPoint"):Connect(function()
             self:_UpdateAnchorPoint()
+        end)
+    )
+	-- the element itself resized (e.g. a panel that expands): its bounds depend on its size, re-fit it into them
+	table.insert(
+        connections,
+        dragElement:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+            self:_Refit()
         end)
     )
 

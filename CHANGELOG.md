@@ -1,3 +1,28 @@
+# v3.2.0
+
+### Added
+- New constructor argument `bounds`, after `slideDistanceMultiplier` (optional, so 3.1.0 calls keep working), and `:SetBounds(bounds: Bounds?)` - sets where the element is kept, and the padding applies inside that rectangle:
+    - ```luau
+        export type Bounds = GuiObject | ScreenGui | boolean
+        ```
+    - `nil` / `false` (default): DragElement's `ScreenGui`, like it always was
+    - `true`: DragElement's `Parent`, followed when it's reparented; If `Parent` isn't a `GuiObject` or a `ScreenGui`, e.g. a `Folder`, the default `ScreenGui` is used.
+    - a `GuiObject` or `ScreenGui`: that object's rectangle, followed when it moves or resizes (its `AbsolutePosition` / `AbsoluteSize` are listened to, like the `ScreenGui`'s). It doesn't have to be an ancestor of the element. Once it's destroyed, the bounds are the default `ScreenGui` again
+    - A `ScrollingFrame`'s rectangle is its whole canvas (`AbsoluteCanvasSize`), not just the visible window, the same space its children are positioned in
+    - `:SetBounds` re-fits the element into the new bounds right away, and from then on it's kept inside of them, dragged or not (so it follows a moving bounds object from the start). Only with the default `ScreenGui` bounds does an element that was never dragged stay where it was put, like it always did (may be changed in the future with a major release)
+    - Passing the element itself / something inside of it (descendant), warns and uses the `ScreenGui` instead (otherwise it would move along with the element). Same happens for a bounds object that's moved inside of the element later (by itself or along with one of its ancestors): every re-fit would push the element after it
+- `:ApplyPreset` never changes the `bounds` (addition to `damping`, `speed`, padding or sensibility) (true for at least current presets)
+
+### Fixed
+- An element that still moved after being let go (its spring settling, or a slide) held its place on the screen when its parent moved meanwhile: scrolling a `ScrollingFrame` slid the element through its canvas, and moving its parent left it behind. Everything about the motion is kept in absolute space (where the pointer is), and a parent that moved wasn't accounted for. The parent's shift is now added to the motion while it runs, so the element keeps moving within its parent. While it's dragged, it still stays under the pointer
+- An element could lose a pixel towards its parent's top-left corner on a re-fit. `UDim` offsets are integers, and writing a fraction truncates it: the offset comes from the element's `AbsolutePosition` (float32) minus its parent's, which may end up a hair below the integer it really is (`151.99997` for `152`). The offsets are now rounded, and `OnPositionChanged` reports these rounded values, since they're what is applied
+- An element whose size changes (e.g. a panel that expands) is now re-fitted into its bounds right away, once it was dragged. Before, the bounds were calculated with its old size until the next drag or re-fit, so growing it near an edge left it sticking out
+- After `:SetPosition`, the spring didn't count as resting for a moment (over `0.3` seconds), so a re-fit in that time (a screen resize, `:SetPadding`) placed the element from where `:SetPosition` had put it on the screen, even if its parent had moved since. The spring's `Position` and `Target` were written one after the other, and in the few microseconds in between the old target pulled on the new position, leaving a tiny velocity. Both are now set at once with the spring's `:Reset`, which also zeroes the velocity
+    - Drags start the same way, so a Sticky element grabbed while it still moves no longer carries its leftover momentum into the new drag
+
+
+
+
 # v3.1.0
 
 ### Added

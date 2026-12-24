@@ -10,12 +10,12 @@ Supports desktop and mobile, GUI insets, anchor points, viewport resizing, and C
 - **[Wally](<https://wally.run/package/coffilhg/greatuidrag>)**
 
     ```toml
-    GreatUIDrag = "coffilhg/greatuidrag@3.1.0"
+    GreatUIDrag = "coffilhg/greatuidrag@3.2.0"
     ```
-- **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.1.0>)**
+- **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.2.0>)**
 
     ```toml
-    GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.1.0"
+    GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.2.0"
     ```
 
 <!-- **[Creator Store](<https://create.roblox.com/store/category/gameplay?creatorName=coffilhg>)** ~ **[GreatUIDrag](<https://create.roblox.com/store/asset/123456789/GreatUIDrag>)**-->
@@ -29,6 +29,7 @@ Supports desktop and mobile, GUI insets, anchor points, viewport resizing, and C
 - Sensibility, speed and damping control
 - Sticky or Sliding mode (keep sliding after being thrown, like Samsung's picture-in-picture video)
 - Optionally bounce out of the bounds and back, and/or be dragged outside them
+- Bounds: the whole ScreenGui, the element's Parent, or any other GuiObject
 - Setters for every option, to change them at any time
 - Automatically handles
     - Every `ScreenInsets` / `IgnoreGuiInset` / `SafeAreaCompatibility` combination, and changes to them
@@ -79,7 +80,7 @@ or more explicit
 
 ```luau
 local drag = GreatUIDrag(
-    Frame,                  -- GuiObject to move
+    Frame,                  -- GuiObject to move (the DragElement)
     Frame.Header,           -- Drag handle (TextButton / ImageButton)
     1,                      -- Damping (Less = more like jelly)
     27,                     -- Speed (More = faster interpolation)
@@ -91,7 +92,8 @@ local drag = GreatUIDrag(
     false,                  -- Sliding mode (true = keeps sliding after being let go)
     true,                   -- Slide clamped to bounds (true = the X picks the side it was closest to or it was flung towards hard enough; false = X movement (sliding) is just as free as on the Y axis)
     nil,                    -- Slide time (seconds; more = farther and longer; nil = 0.125 clamped / 0.3 free)
-    1                       -- Slide distance multiplier (throw speed × this; -1 = thrown the opposite way)
+    1,                      -- Slide distance multiplier (throw speed × this; -1 = thrown the opposite way)
+    nil                     -- Bounds (nil = the ScreenGui; true = DragElement's Parent; or any GuiObject)
 )
 ```
 
@@ -113,7 +115,8 @@ GreatUIDrag(
     isSlidingModeEnabled: boolean?,
     isSlideClampedToBounds: boolean?,
     slideTime: number?,
-    slideDistanceMultiplier: number?
+    slideDistanceMultiplier: number?,
+    bounds: Bounds?
 ): DragElement
 ```
 
@@ -218,6 +221,17 @@ GreatUIDrag(
 >
 > Default = `1`
 
+### `bounds` (optional, v3.2.0+)
+> "`type Bounds = GuiObject | ScreenGui | boolean`"
+>
+> Where the element is kept. The padding applies inside that rectangle:
+>
+> - `nil` / `false` (default): DragElement' `ScreenGui`, like it always was pre 3.2.0
+> - `true`: the `Parent`, dynamically updated when it's reparented. Updates are instant and apply in full. If parent isn't a `GuiObject` (e.g. a `Folder`), a `ScreenGui` Ancestor is used.
+> - a `GuiObject` or `ScreenGui`: Instance' rectangle box is used and updates dynamically. Once the Instance destroyed, or becomes a descendant of DragElement (it warns and), the bounds are the `ScreenGui` again (bounds are set to `nil`, which defaults)
+>
+> A `ScrollingFrame`'s rectangle is its whole canvas, not just the visible window
+
 ## Returned Object (`DragElement`) Methods
 
 ```luau
@@ -225,7 +239,7 @@ local MyDragElement = GreatUIDrag(...)
 ```
 
 ### `MyDragElement:ApplyPreset(preset: "Legacy" | "PictureInPicture"): DragElement` (v3.1.0+)
-> Sets a whole behaviour at once by chaining the setters below, and can be chained too. It sets the behaviour options (the modes, `slideTime`, `slideDistanceMultiplier`, the slide bounce speed and `dragStartDelay`), never `damping`, `speed`, padding or sensibility, at least with current presets
+> Sets a whole behaviour at once by chaining the setters below, and can be chained too. It sets the behaviour options (the modes, `slideTime`, `slideDistanceMultiplier`, the slide bounce speed and `dragStartDelay`), never `damping`, `speed`, padding, sensibility or bounds, at least with current presets
 >
 > - `"Legacy"`: the defaults, **Sticky**: it stays where it's let go, like it always did
 > - `"PictureInPicture"`: like Android's (and Samsung's) picture-in-picture: Sliding, clamped to bounds (X goes to a side), bouncing out of bounds, draggable out of bounds, and a `dragStartDelay` of `0`
@@ -282,6 +296,7 @@ local MyDragElement = GreatUIDrag(...)
 ### `MyDragElement:SetSlideBounceSpeed(slideBounceSpeed: number?): DragElement`
 ### `MyDragElement:SetIsBounceOutOfBoundsEnabled(isBounceOutOfBoundsEnabled: boolean?): DragElement`
 ### `MyDragElement:SetIsDragOutOfBoundsEnabled(isDragOutOfBoundsEnabled: boolean?): DragElement`
+### `MyDragElement:SetBounds(bounds: Bounds?): DragElement`
 > Change the options given on creation (see [Parameters](#parameters)), with the same defaults: if the value isn't a number/expected type (e.g. not given), the default is applied
 >
 > They return the `DragElement`, so they can be chained:
@@ -289,7 +304,8 @@ local MyDragElement = GreatUIDrag(...)
 > MyDragElement:SetSpeed(40):SetPadding({10, 20})
 > ```
 >
-> - `SetPadding` re-fits the element into the new bounds right away
+> - `SetPadding` and `SetBounds` re-fit the element into the new bounds right away. With the default bounds (the `ScreenGui`), an element that was never dragged stays where it was put; with a `bounds` object or `true`, it's kept inside of them from the start
+> - `SetBounds` warns and uses the `ScreenGui` when given something else than a `GuiObject`, `ScreenGui`, boolean or `nil`
 > - `SetSensibilityMultiplier` can be called mid-drag, the element continues from where it is
 
 ### `MyDragElement:Stop()`
