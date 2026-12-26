@@ -209,13 +209,13 @@ Each branch is a separate module/collection, the LICENSE may vary (but is mostly
 	>
 	> **[Useful-Modules/GreatUIDrag](<https://github.com/Coffilhg/Useful-Modules/tree/GreatUIDrag>)**
 	> 
-	> **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.1.0>)**
+	> **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vGreatUIDrag/3.2.0>)**
 	> ```toml
-	> GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.1.0"
+	> GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.2.0"
 	> ```
 	> **[Wally](<https://wally.run/package/coffilhg/greatuidrag>)**
 	> ```toml
-	> GreatUIDrag = "coffilhg/greatuidrag@3.1.0"
+	> GreatUIDrag = "coffilhg/greatuidrag@3.2.0"
 	> ```
 	> **Dependencies ~>** *[LemonSignal](<https://github.com/Data-Oriented-House/LemonSignal>) | [_Spring (by @crusherfire | https://www.roblox.com/users/80102935/profile)](<https://create.roblox.com/store/asset/71132874095126/Spring-Module>)*
 - **[HumanoidCameraOffsetController](<https://github.com/Coffilhg/Useful-Modules/tree/HumanoidCameraOffsetController>)**
@@ -269,13 +269,13 @@ Each branch is a separate module/collection, the LICENSE may vary (but is mostly
 	>
 	> **[Useful-Modules/RichGradient](<https://github.com/Coffilhg/Useful-Modules/tree/RichGradient>)**
 	> 
-	> **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vRichGradient/0.0.0>)**
+	> **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vRichGradient/0.1.0>)**
 	> ```toml
-	> RichGradient = "github.com/Coffilhg/Useful-Modules@RichGradient/0.0.0"
+	> RichGradient = "github.com/Coffilhg/Useful-Modules@RichGradient/0.1.0"
 	> ```
 	> **[Wally](<https://wally.run/package/coffilhg/richgradient>)**
 	> ```toml
-	> RichGradient = "coffilhg/richgradient@0.0.0"
+	> RichGradient = "coffilhg/richgradient@0.1.0"
 	> ```
 	> **Dependencies ~> *None :3***
 - **[ServerMessages](<https://github.com/Coffilhg/Useful-Modules/tree/ServerMessages>)** (Apache-2.0)
@@ -540,10 +540,10 @@ local Branches: {[number]: BranchInfo} = {
         License = "MPL-2.0",
         Links = {
             Wally = {
-                Content = `GreatUIDrag = "coffilhg/greatuidrag@3.1.0"`,
+                Content = `GreatUIDrag = "coffilhg/greatuidrag@3.2.0"`,
             },
             Rotriever = {
-                Content = `GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.1.0"`,
+                Content = `GreatUIDrag = "github.com/Coffilhg/Useful-Modules@GreatUIDrag/3.2.0"`,
             },
         },
         Dependencies = {
@@ -660,10 +660,10 @@ local Branches: {[number]: BranchInfo} = {
         License = "MPL-2.0",
         Links = {
             Wally = {
-                Content = `RichGradient = "coffilhg/richgradient@0.0.0"`,
+                Content = `RichGradient = "coffilhg/richgradient@0.1.0"`,
             },
             Rotriever = {
-                Content = `RichGradient = "github.com/Coffilhg/Useful-Modules@RichGradient/0.0.0"`,
+                Content = `RichGradient = "github.com/Coffilhg/Useful-Modules@RichGradient/0.1.0"`,
             },
         },
         -- no Dependencies
