@@ -1,11 +1,18 @@
 [package]
 name = "coffilhg/richgradient"
 description = "Apply Gradients Using RichText"
-version = "0.0.0"
+version = "0.1.0"
 license = "MPL-2.0"
 authors = ["Coffilhg <coffilhg@gmail.com>"]
 repository = "https://github.com/Coffilhg/Useful-Modules/tree/RichGradient"
 registry = "https://github.com/UpliftGames/wally-index"
 realm = "shared"
+exclude = ["Tests", "test.project.json"]
 
 [dependencies]
+
+[dev-dependencies]
+CreateInstanceReaction = "coffilhg/createinstancereaction@0.2.0"
+Reaction = "coffilhg/reaction@1.1.1"
+WinColorPick = "coffilhg/wincolorpick@0.0.1"
+GUICompatibility = "coffilhg/guicompatibility@1.0.0"

@@ -8,12 +8,12 @@ Apply Gradients Using RichText
 - **[Wally](<https://wally.run/package/coffilhg/richgradient>)**
 
     ```toml
-    RichGradient = "coffilhg/richgradient@0.0.0"
+    RichGradient = "coffilhg/richgradient@0.1.0"
     ```
-- **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vRichGradient/0.0.0>)**
+- **[Rotriever](<https://github.com/Coffilhg/Useful-Modules/releases/tag/vRichGradient/0.1.0>)**
 
     ```toml
-    RichGradient = "github.com/Coffilhg/Useful-Modules@RichGradient/0.0.0"
+    RichGradient = "github.com/Coffilhg/Useful-Modules@RichGradient/0.1.0"
     ```
 
 <!-- **[Creator Store](<https://create.roblox.com/store/category/gameplay?creatorName=coffilhg>)** ~ **[RichGradient](<https://create.roblox.com/store/asset/123456789/RichGradient>)**-->
