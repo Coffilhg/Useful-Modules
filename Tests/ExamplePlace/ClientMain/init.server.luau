@@ -37,15 +37,24 @@ const ResultX = if IsMobile then 0 else ListWidth
 
 -- The ScreenGui covers the whole screen (the background must), so the content is moved out of
 -- the top bar's way and, on devices with them, out of the unsafe areas (notches, home bar).
-const GuiInsetSize = GUICompatibility:GetGuiInsetSize()
-const TopInset = V(GuiInsetSize.Value)
-GuiInsetSize.Changed:Connect(function(_, newValue: number)
-	TopInset(newValue)
-end)
-const SafeInsets = V(GUICompatibility:GetSafeInsetsSize()) -- the total unsafe size on each axis
-GUICompatibility:GetCamera():GetPropertyChangedSignal(`ViewportSize`):Connect(function()
-	SafeInsets(GUICompatibility:GetSafeInsetsSize())
-end)
+const Main = C "ScreenGui" {
+	Name = `RichGradientExample`,
+	ResetOnSpawn = false,
+	-- no insets at all, so the background really fills the entire screen; Content compensates instead
+	ScreenInsets = Enum.ScreenInsets.None,
+	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	C "Frame" {
+		Name = `Background`,
+		BackgroundColor3 = Colors.Div,
+		BorderSizePixel = 0,
+		Size = UDim2.fromScale(1, 1),
+	},
+}
+Main.Parent = game:GetService(`Players`).LocalPlayer.PlayerGui
+-- from the screen's corner to the safe area's one, below the top bar (that's where 0, 0 of an InputObject is)
+const SafeCorner = GUICompatibility:TrackInputOffsetUDim2(Main)
+const TopInset = GUICompatibility:GetGuiInsetSize()
+const SafeInsets = GUICompatibility:GetSafeInsetsSize() -- the total unsafe size on each axis
 
 
 
@@ -843,6 +852,15 @@ const CallBar = C "Frame" {
 	BackgroundColor3 = Colors.Header,
 	BorderSizePixel = 0,
 	Size = UDim2.fromScale(1, CallBarHeight),
+	C "UICorner" {
+		-- round only when there's a gap above and on both sides, otherwise it's flush with the screen's edges
+		CornerRadius = Copy(function()
+			const left, top = SafeCorner().X.Offset, SafeCorner().Y.Offset
+			const right = SafeInsets().X - left
+			const isTouchingEdge = math.min(left, top, right) <= 0
+			return UDim.new(0, if isTouchingEdge then 0 else 21) -- CallWrapper's 12 + the 9 of padding
+		end),
+	},
 	WinColorPick.UIPadding({9}),
 	CallWrapper,
 }
@@ -954,16 +972,12 @@ ShowCode(CodeText())
 
 
 --- The screen ---
--- Everything but the background and the ColorPicker: below the top bar's inset and, on the
--- sides and the bottom, inside the device's safe area. GetSafeInsetsSize gives the total per
--- axis: X is split evenly between the left and the right, Y is taken as the bottom (in landscape
--- the unsafe Y is the home bar, the top is already covered by the inset).
+-- Everything but the background and the ColorPicker: below the top bar's inset and inside the
+-- device's safe area on every side.
 const Content = C "Frame" {
 	Name = `Content`,
 	BackgroundTransparency = 1,
-	Position = Copy(function()
-		return UDim2.fromOffset(SafeInsets().X / 2, TopInset())
-	end),
+	Position = SafeCorner,
 	Size = Copy(function()
 		const safe = SafeInsets()
 		return UDim2.new(1, -safe.X, 1, -(TopInset() + safe.Y))
@@ -983,19 +997,5 @@ const Content = C "Frame" {
 	}),
 }
 
-const Main = C "ScreenGui" {
-	Name = `RichGradientExample`,
-	ResetOnSpawn = false,
-	-- no insets at all, so the background really fills the entire screen; Content compensates instead
-	ScreenInsets = Enum.ScreenInsets.None,
-	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	C "Frame" {
-		Name = `Background`,
-		BackgroundColor3 = Color3.fromRGB(255, 255, 106),
-		BorderSizePixel = 0,
-		Size = UDim2.fromScale(1, 1),
-	},
-	Content,
-	WinColorPick.Picker.Get(),
-}
-Main.Parent = game:GetService(`Players`).LocalPlayer.PlayerGui
+Content.Parent = Main
+WinColorPick.Picker.Get().Parent = Main

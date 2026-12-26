@@ -15,4 +15,4 @@ exclude = ["Tests", "test.project.json"]
 CreateInstanceReaction = "coffilhg/createinstancereaction@0.2.0"
 Reaction = "coffilhg/reaction@1.1.1"
 WinColorPick = "coffilhg/wincolorpick@0.0.1"
-GUICompatibility = "coffilhg/guicompatibility@1.0.0"
+GUICompatibility = "coffilhg/guicompatibility@2.0.0"
