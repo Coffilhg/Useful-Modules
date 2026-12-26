@@ -5,12 +5,20 @@
 
     "ReplicatedStorage": {
       "Packages": {
-        "$path": "Packages",
+        "$className": "Folder",
         "RichGradient": {
             "$path": "src/"
         }
+      },
+      "DevPackages": {
+        "$path": "DevPackages"
+      },
+      "ClientMain": {
+        "$path": "Tests/ExamplePlace/ClientMain",
+        "$properties": {
+          "RunContext": "Client"
+        }
       }
     }
-    
   }
 }
